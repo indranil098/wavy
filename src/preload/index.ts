@@ -1,10 +1,11 @@
-import type { Track } from '../shared/types';
+import type { Track, QualityInfo } from '../shared/types';
+import type { AuthAccount } from '../shared/account';
 import electronRenderer from 'electron/renderer';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
 contextBridge.exposeInMainWorld('wavy', {
   search: (query: string) => ipcRenderer.invoke('wavy:search', query),
-  resolve: (videoId: string) => ipcRenderer.invoke('wavy:resolve', videoId),
+  resolve: (input: { videoId: string; source?: string; title?: string; author?: string; album?: string; duration?: number }) => ipcRenderer.invoke('wavy:resolve', input),
   lyrics: (input: {
     videoId: string;
     title: string;
@@ -14,10 +15,27 @@ contextBridge.exposeInMainWorld('wavy', {
     provider?: string;
   }) => ipcRenderer.invoke('wavy:lyrics', input),
   providers: () => ipcRenderer.invoke('wavy:providers'),
+  authStatus: () => ipcRenderer.invoke('wavy:auth:status'),
+  authConnect: () => ipcRenderer.invoke('wavy:auth:connect'),
+  authDisconnect: () => ipcRenderer.invoke('wavy:auth:disconnect'),
+  onAuthChanged: (cb: (info: { authed: boolean; account: AuthAccount | null }) => void) => {
+    ipcRenderer.on('wavy:auth-changed', (_e, info) => cb(info));
+  },
+  homefeed: () => ipcRenderer.invoke('wavy:homefeed'),
+  playlist: (id: string) => ipcRenderer.invoke('wavy:playlist', id),
+  suggestions: (q: string) => ipcRenderer.invoke('wavy:suggestions', q),
   libraryGet: () => ipcRenderer.invoke('wavy:library:get'),
   libraryPatch: (
-    patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null }
+    patch: {
+      recents?: Track[];
+      likes?: Record<string, boolean>;
+      session?: { queue: Track[]; index: number } | null;
+      settings?: { streamSource?: string };
+    }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),
+  onQuality: (cb: (info: { videoId: string; quality: QualityInfo }) => void) => {
+    ipcRenderer.on('wavy:quality', (_e, info) => cb(info));
+  },
   window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action)
 });

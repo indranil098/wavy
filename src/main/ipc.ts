@@ -1,15 +1,67 @@
 import electron from 'electron';
 const { ipcMain, BrowserWindow, net } = electron;
-import { search, resolveStream } from './providers/youtube';
+import { search } from './providers/youtube';
+import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
 import { loadLibrary, getLibrary, patchLibrary } from './library';
+import { openAuthWindow, signOut, storedAccount, isAuthed } from './providers/auth';
+import { getHomeFeed, getPlaylistTracks, isSignedIn, getSearchSuggestions } from './providers/youtube';
 import type { LyricLine, Track } from '../shared/types';
 
 export function registerIpc() {
+  ipcMain.handle('wavy:auth:status', () => ({ authed: isAuthed(), account: storedAccount() ?? null }));
+
+  ipcMain.handle('wavy:auth:connect', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const done = await new Promise<boolean>((resolve) => {
+      void openAuthWindow((ok) => resolve(ok));
+    });
+    // after cookies are captured, pull the account profile through YouTube Music
+    let account: { name: string; email: string; thumb: string } | null = null;
+    try {
+      const client = await (await import('./providers/youtube')).getClientAccountInfo();
+      account = client;
+    } catch {
+      account = null;
+    }
+    if (done) void win?.webContents.send('wavy:auth-changed', { authed: true, account });
+    return { authed: done, account };
+  });
+
+  ipcMain.handle('wavy:auth:disconnect', async (e) => {
+    await signOut();
+    void e.sender.send('wavy:auth-changed', { authed: false, account: null });
+    return { authed: false, account: null };
+  });
+
+  ipcMain.handle('wavy:homefeed', () => getHomeFeed());
+  ipcMain.handle('wavy:suggestions', (_e, q: string) => getSearchSuggestions(String(q ?? '')));
+  ipcMain.handle('wavy:playlist', (_e, playlistId: string) => getPlaylistTracks(String(playlistId ?? '')));
+
+
   ipcMain.handle('wavy:search', (_e, query: string) => search(String(query ?? '').trim()));
 
-  ipcMain.handle('wavy:resolve', (_e, videoId: string) => resolveStream(String(videoId ?? '')));
+  ipcMain.handle(
+    'wavy:resolve',
+    (
+      _e,
+      input: { videoId: string; source?: string; title?: string; author?: string; album?: string; duration?: number }
+    ) =>
+      resolveForPlayback(
+        String(input?.videoId ?? ''),
+        input?.title
+          ? {
+              videoId: String(input?.videoId ?? ''),
+              title: input.title,
+              author: input?.author ?? '',
+              album: input?.album,
+              duration: input?.duration
+            }
+          : null,
+        input?.source ?? 'auto'
+      )
+  );
 
   ipcMain.handle('wavy:providers', () =>
     LYRICS_SOURCES.map((s) => ({ id: s.id, name: s.name, wordLevel: s.wordLevel, note: s.note }))
@@ -28,7 +80,7 @@ export function registerIpc() {
 
   ipcMain.handle(
     'wavy:library:patch',
-    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null }) =>
+    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string } }) =>
       patchLibrary(patch)
   );
 

@@ -10,9 +10,11 @@ export interface LibraryData {
   likes: Record<string, boolean>;
   /** last queue + index for session restore */
   session: { queue: Track[]; index: number } | null;
+  /** app settings persisted here so they follow the library file */
+  settings: { streamSource?: string };
 }
 
-const EMPTY: LibraryData = { recents: [], likes: {}, session: null };
+const EMPTY: LibraryData = { recents: [], likes: {}, session: null, settings: {} };
 
 let data: LibraryData = { ...EMPTY };
 let saveTimer: NodeJS.Timeout | undefined;
@@ -28,6 +30,7 @@ export function loadLibrary(): LibraryData {
     data = {
       recents: Array.isArray(parsed.recents) ? parsed.recents.slice(0, 100) : [],
       likes: parsed.likes && typeof parsed.likes === 'object' ? parsed.likes : {},
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
       session:
         parsed.session?.queue?.length
           ? { queue: parsed.session.queue, index: Math.max(0, parsed.session.index ?? 0) }
@@ -46,6 +49,7 @@ export function getLibrary(): LibraryData {
 export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
   if (patch.recents) data.recents = patch.recents.slice(0, 100);
   if (patch.likes) data.likes = patch.likes;
+  if (patch.settings) data.settings = { ...data.settings, ...patch.settings };
   if (patch.session !== undefined) {
     data.session = patch.session?.queue?.length
       ? { queue: patch.session.queue, index: Math.max(0, patch.session.index ?? 0) }

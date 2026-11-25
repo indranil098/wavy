@@ -91,11 +91,12 @@ export function parseLrc(lrc: string): LyricLine[] {
  * naturally and the karaoke sweep includes the gaps. CJK lyrics are left alone.
  */
 export function ensureWordSpacing(lines: LyricLine[]): LyricLine[] {
-  const CJK = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3400-\u4dbf]/;
+  // scripts that don't separate words with spaces
+  const NO_SPACE = /[\u4e00-\u9fff\u3040-\u30ff\u3400-\u4dbf\u0e00-\u0e7f\u0e80-\u0eff\u1780-\u17ff\u1000-\u109f]/;
   return lines.map((line) => {
     if (!line.words?.length) return line;
     const joined = line.words.map((w) => w.text).join('');
-    if (/\s/.test(joined) || CJK.test(joined) || !/[A-Za-z\u00C0-\u024F]/.test(joined)) return line;
+    if (/\s/.test(joined) || NO_SPACE.test(joined) || !/\p{L}/u.test(joined)) return line;
     const words: LyricWord[] = [];
     for (let i = 0; i < line.words.length; i++) {
       const w = line.words[i];

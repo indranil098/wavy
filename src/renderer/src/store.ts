@@ -1,7 +1,21 @@
 import { create } from 'zustand';
 import type { Track, QualityInfo, LyricLine } from '../../shared/types';
+import type { AuthAccount } from '../../shared/account';
+
+export interface FeedItem {
+  id: string;
+  kind: 'song' | 'playlist';
+  title: string;
+  subtitle: string;
+  thumb?: string;
+}
+export interface FeedSection {
+  title: string;
+  items: FeedItem[];
+}
 
 export const audio = new Audio();
+let suggestToken = 0;
 
 // restore persisted volume
 const initialVolume = Math.min(1, Math.max(0, Number(localStorage.getItem('wavy-volume') ?? 0.8)));
@@ -33,7 +47,13 @@ interface PlayerStore {
   providers: LyricProviderMeta[];
   recents: Track[];
   hydrated: boolean;
-  view: 'home' | 'queue' | 'library' | 'settings';
+  auth: { authed: boolean; account: AuthAccount | null };
+  homeFeed: FeedSection[];
+  homeState: 'idle' | 'loading' | 'ready';
+  suggestions: string[];
+  suggestionsOpen: boolean;
+  streamSource: string;
+  view: 'home' | 'search' | 'queue' | 'library' | 'settings';
   query: string;
   results: Track[];
   searching: boolean;
@@ -43,6 +63,12 @@ interface PlayerStore {
   removeFromQueue: (i: number) => void;
   clearUpNext: () => void;
   playRecents: (i: number) => void;
+  suggest: (q: string) => void;
+  closeSuggestions: () => void;
+  openPlaylist: (id: string, title?: string) => Promise<void>;
+  playFeedSong: (item: FeedItem) => void;
+  setAuth: (a: { authed: boolean; account: AuthAccount | null }) => void;
+  setStreamSource: (s: string) => void;
   play: (queue: Track[], index: number) => void;
   toggle: () => void;
   next: () => void;
@@ -61,7 +87,14 @@ interface PlayerStore {
 async function load(track: Track) {
   useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0, lyrics: [], lyricsState: 'loading' });
   try {
-    const info = await window.wavy.resolve(track.videoId);
+    const info = await window.wavy.resolve({
+      videoId: track.videoId,
+      source: useStore.getState().streamSource,
+      title: track.title,
+      author: track.author,
+      album: track.album,
+      duration: track.duration
+    });
     audio.src = `wavy-stream://s/${track.videoId}`;
     await audio.play();
     useStore.setState({ loading: false, quality: info.quality });
@@ -147,6 +180,16 @@ void window.wavy
       recents: lib.recents ?? [],
       hydrated: true
     };
+    if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
+    void window.wavy
+      .authStatus()
+      .then((a) => useStore.setState({ auth: a }))
+      .catch(() => undefined);
+    useStore.setState({ homeState: 'loading' });
+    void window.wavy
+      .homefeed()
+      .then((sections) => useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready' }))
+      .catch(() => useStore.setState({ homeState: 'ready' }));
     if (lib.session?.queue?.length) {
       state.queue = lib.session.queue;
       state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
@@ -181,6 +224,12 @@ export const useStore = create<PlayerStore>((set, get) => ({
   providers: [],
   recents: [],
   hydrated: false,
+  auth: { authed: false, account: null },
+  homeFeed: [],
+  homeState: 'idle',
+  suggestions: [],
+  suggestionsOpen: false,
+  streamSource: 'auto',
   view: 'home',
   query: '',
   results: [],
@@ -211,6 +260,69 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const queue = [track, ...recents.filter((_, j) => j !== i)];
     set({ queue, index: 0 });
     void load(track);
+  },
+
+  setAuth: (a) => {
+    set({ auth: a, homeFeed: [], homeState: 'loading' });
+    // feed differs between anonymous and signed-in — refetch
+    void window.wavy
+      .homefeed()
+      .then((sections) => useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready' }))
+      .catch(() => useStore.setState({ homeState: 'ready' }));
+  },
+
+  openPlaylist: async (id, title) => {
+    try {
+      const tracks = await window.wavy.playlist(id);
+      if (tracks.length) {
+        set({ queue: tracks, index: 0 });
+        persistLibrary({ session: { queue: tracks, index: 0 } });
+        void load(tracks[0]);
+      } else if (title) {
+        // mix card without a direct track — search for it instead
+        void useStore.getState().doSearch(title);
+      }
+    } catch {
+      /* ignore */
+    }
+  },
+
+  playFeedSong: (item) => {
+    const track: Track = {
+      videoId: item.id,
+      title: item.title,
+      author: item.subtitle,
+      thumb: item.thumb
+    };
+    const queue = [track, ...useStore.getState().recents.filter((r) => r.videoId !== item.id).slice(0, 12)];
+    set({ queue, index: 0 });
+    persistLibrary({ session: { queue, index: 0 } });
+    void load(track);
+  },
+
+  suggest: (q) => {
+    if (!q.trim()) {
+      set({ suggestions: [], suggestionsOpen: false });
+      return;
+    }
+    const token = ++suggestToken;
+    window.setTimeout(() => {
+      if (token !== suggestToken) return;
+      void window.wavy
+        .suggestions(q)
+        .then((list) => {
+          if (token !== suggestToken) return;
+          set({ suggestions: list, suggestionsOpen: list.length > 0 });
+        })
+        .catch(() => set({ suggestions: [] }));
+    }, 220);
+  },
+
+  closeSuggestions: () => set({ suggestionsOpen: false }),
+
+  setStreamSource: (source) => {
+    set({ streamSource: source });
+    void window.wavy.libraryPatch({ settings: { streamSource: source } });
   },
 
   setLyricsProvider: (p) => {
@@ -329,6 +441,12 @@ export const useStore = create<PlayerStore>((set, get) => ({
     }
   }
 }));
+
+// The main process may reroute a dead source mid-play — keep the quality chip honest
+window.wavy.onQuality?.(({ videoId, quality }) => {
+  const s = useStore.getState();
+  if (s.queue[s.index]?.videoId === videoId) useStore.setState({ quality });
+});
 
 // Wire global audio events once, at module scope
 audio.addEventListener('ended', () => useStore.getState().next());

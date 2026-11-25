@@ -3,6 +3,7 @@ import { useStore } from './store';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Home } from './components/Home';
+import { Search } from './components/Search';
 import { Queue } from './components/Queue';
 import { Library } from './components/Library';
 import { Settings } from './components/Settings';
@@ -39,6 +40,7 @@ export default function App() {
         <Sidebar />
         <main className="view">
           {view === 'home' && <Home />}
+          {view === 'search' && <Search />}
           {view === 'queue' && <Queue />}
           {view === 'library' && <Library />}
           {view === 'settings' && <Settings />}

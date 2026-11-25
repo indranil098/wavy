@@ -3,6 +3,7 @@ import { Icon } from './Icons';
 
 const items = [
   { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'search', label: 'Search', icon: 'search' },
   { id: 'queue', label: 'Up next', icon: 'library' },
   { id: 'library', label: 'Library', icon: 'heart' },
   { id: 'settings', label: 'Settings', icon: 'settings' }

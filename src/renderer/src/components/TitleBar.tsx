@@ -1,4 +1,5 @@
 import { Icon } from './Icons';
+import { TitleBarAccountButton } from './Account';
 
 export function TitleBar() {
   return (
@@ -8,6 +9,7 @@ export function TitleBar() {
         <span className="logo-text">wavy</span>
       </div>
       <div className="titlebar-controls">
+        <TitleBarAccountButton />
         <button
           className="win-btn"
           aria-label="Minimize"

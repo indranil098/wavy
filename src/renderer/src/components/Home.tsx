@@ -1,6 +1,4 @@
-import { useRef } from 'react';
-import { useStore } from '../store';
-import type { Track } from '../../../shared/types';
+import { useStore, type FeedSection } from '../store';
 import { Icon } from './Icons';
 
 function greeting(): string {
@@ -11,102 +9,90 @@ function greeting(): string {
   return 'Good evening.';
 }
 
-function fmtTime(sec?: number): string {
-  if (!sec || !Number.isFinite(sec)) return '–:––';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+function FeedCard({ item }: { item: FeedSection['items'][number] }) {
+  const playFeedSong = useStore((s) => s.playFeedSong);
+  const openPlaylist = useStore((s) => s.openPlaylist);
 
-function QualityChip({ quality }: { quality?: { codec: string; sampleRate: number } }) {
-  if (!quality) return null;
+  const onClick = () => {
+    if (item.kind === 'song') playFeedSong(item);
+    else void openPlaylist(item.id, item.title);
+  };
+
   return (
-    <span className="chip">
-      {quality.codec} · {(quality.sampleRate / 1000).toFixed(1)} kHz
-    </span>
+    <button className="feed-card" onClick={onClick} title={item.title}>
+      <div className="feed-art">
+        <img
+          className="feed-thumb"
+          src={item.thumb ?? 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}
+          alt=""
+          draggable={false}
+        />
+        <span className="feed-play" aria-hidden="true">
+          <Icon name="play" size={20} />
+        </span>
+      </div>
+      <span className="feed-title">{item.title}</span>
+      <span className="feed-sub">{item.subtitle}</span>
+    </button>
   );
 }
 
-function TrackRow({ track, index }: { track: Track; index: number }) {
-  const results = useStore((s) => s.results);
-  const play = useStore((s) => s.play);
-  const currentId = useStore((s) => s.queue[s.index]?.videoId);
-  const loading = useStore((s) => s.loading);
-  const quality = useStore((s) => s.quality);
-  const isCurrent = currentId === track.videoId;
-
+function Shelf({ section }: { section: FeedSection }) {
   return (
-    <div className={`track-row ${isCurrent ? 'current' : ''}`} onClick={() => play(results, index)}>
-      <img className="track-thumb" src={track.thumb} alt="" draggable={false} />
-      <div className="track-meta">
-        <span className="track-title">{track.title}</span>
-        <span className="track-author">{track.author}</span>
+    <section className="feed-section">
+      <h2 className="section-title">{section.title}</h2>
+      <div className="feed-row">
+        {section.items.slice(0, 16).map((item, i) => (
+          <FeedCard key={`${item.id}-${i}`} item={item} />
+        ))}
       </div>
-      {isCurrent && <QualityChip quality={loading ? undefined : quality} />}
-      <span className="track-duration">{fmtTime(track.duration)}</span>
-      <button
-        className="track-play"
-        aria-label={`Play ${track.title}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          play(results, index);
-        }}
-      >
-        <Icon name="play" size={16} />
-      </button>
-    </div>
+    </section>
   );
 }
 
 export function Home() {
-  const query = useStore((s) => s.query);
-  const setQuery = useStore((s) => s.setQuery);
-  const doSearch = useStore((s) => s.doSearch);
-  const results = useStore((s) => s.results);
-  const searching = useStore((s) => s.searching);
-  const error = useStore((s) => s.error);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const homeFeed = useStore((s) => s.homeFeed);
+  const homeState = useStore((s) => s.homeState);
+  const recents = useStore((s) => s.recents);
+  const auth = useStore((s) => s.auth);
+  const setView = useStore((s) => s.setView);
+  const goToSearch = () => setView('search');
 
   return (
-    <div className="home">
+    <div className="page">
       <h1 className="hero-title">{greeting()}</h1>
-      <p className="hero-sub">What are you listening to?</p>
+      <p className="hero-sub">
+        {auth.authed ? `Signed in${auth.account?.name ? ` as ${auth.account.name}` : ''}` : 'What are you listening to?'}
+      </p>
 
-      <div className="search-pill">
-        <Icon name="search" size={18} />
-        <input
-          ref={inputRef}
-          value={query}
-          placeholder="Search YouTube Music…"
-          spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && query.trim()) void doSearch(query.trim());
-          }}
-        />
-      </div>
-
-      {error && <div className="home-error">Something broke: {error}</div>}
-
-      {searching && <div className="hint">Searching…</div>}
-
-      {!searching && results.length > 0 && (
-        <div className="results">
-          {results.map((t, i) => (
-            <TrackRow key={t.videoId} track={t} index={i} />
-          ))}
-        </div>
+      {!auth.authed && recents.length > 0 && (
+        <section className="feed-section">
+          <h2 className="section-title">Recently played</h2>
+          <div className="feed-row">
+            {recents.slice(0, 8).map((t) => (
+              <FeedCard
+                key={t.videoId}
+                item={{ id: t.videoId, kind: 'song', title: t.title, subtitle: t.author, thumb: t.thumb }}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
-      {!searching && results.length === 0 && (
+      {homeState === 'loading' && <div className="hint">Loading your feed…</div>}
+
+      {homeFeed.map((section) => (
+        <Shelf key={section.title} section={section} />
+      ))}
+
+      {homeState === 'ready' && homeFeed.length === 0 && recents.length === 0 && (
         <div className="home-hints">
           <div className="hint-card">
-            <span className="hint-kbd">↵</span>
-            <p>Type and hit enter to search the full YouTube Music catalog.</p>
-          </div>
-          <div className="hint-card">
             <span className="hint-kbd">▸</span>
-            <p>Tap any track. The bar at the bottom is your player — click it to open the full view.</p>
+            <p>Your YouTube Music feed lands here — quick picks, listen again and your mixes.</p>
+            <button className="ghost-btn" onClick={goToSearch}>
+              Search something
+            </button>
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@ import type React from 'react';
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
 import { Icon } from './Icons';
+import { QueuePanel } from './QueuePanel';
 
 function fmtTime(sec: number): string {
   if (!Number.isFinite(sec)) return '0:00';
@@ -340,6 +341,7 @@ export function Player() {
   const cycleRepeat = useStore((s) => s.cycleRepeat);
   const toggleLike = useStore((s) => s.toggleLike);
   const setExpanded = useStore((s) => s.setExpanded);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   const [pal, setPal] = useState<Palette>(FALLBACK);
   const thumb = track?.thumb;
@@ -368,8 +370,8 @@ export function Player() {
   const qualityLabel = !quality
     ? '—'
     : quality.kind === 'lossless'
-      ? 'Lossless'
-      : `${quality.codec} · ${(quality.sampleRate / 1000).toFixed(1)} kHz`;
+      ? `FLAC · lossless`
+      : `${quality.codec} · ${quality.bitrate ? `${quality.bitrate} kbps` : `${(quality.sampleRate / 1000).toFixed(1)} kHz`}`;
 
   return (
     <div
@@ -403,6 +405,21 @@ export function Player() {
         >
           <Icon name="next" size={18} />
         </button>
+        <button
+          className="ctl ctl-dim player-queue-btn"
+          aria-label="Up next"
+          onClick={(e) => {
+            e.stopPropagation();
+            setQueueOpen((v) => !v);
+          }}
+        >
+          <Icon name="library" size={17} />
+        </button>
+        {queueOpen && (
+          <div className="queue-anchor">
+            <QueuePanel onClose={() => setQueueOpen(false)} className="queue-pop" />
+          </div>
+        )}
       </div>
 
       {/* full presentation — Apple Music full-screen layout */}
@@ -432,6 +449,14 @@ export function Player() {
             <span className="np-album">{track.album ?? track.author}</span>
           </div>
           <div className="player-topbar-spacer" />
+          <button
+            className="player-queue-full ctl ctl-dim"
+            aria-label="Up next"
+            onClick={() => setQueueOpen((v) => !v)}
+          >
+            <Icon name="library" size={20} />
+          </button>
+          {queueOpen && <QueuePanel onClose={() => setQueueOpen(false)} className="queue-drawer" />}
         </header>
 
         {/* body */}
