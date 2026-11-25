@@ -1,0 +1,26 @@
+export interface Track {
+  videoId: string;
+  title: string;
+  author: string;
+  /** seconds, parsed from "3:53" */
+  duration?: number;
+  thumb?: string;
+  album?: string;
+  /** true when the source is a music video (has video stream) */
+  isVideo?: boolean;
+}
+
+export interface QualityInfo {
+  /** 'OPUS' | 'AAC' | 'FLAC' */
+  codec: string;
+  /** Hz, e.g. 48000 */
+  sampleRate: number;
+  /** kbps */
+  bitrate: number;
+  kind: 'lossless' | 'high' | 'standard';
+}
+
+export interface StreamInfo {
+  videoId: string;
+  quality?: QualityInfo;
+}

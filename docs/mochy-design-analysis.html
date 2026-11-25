@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wavy — Mochy Design Language Analysis</title>
+<style>
+  :root {
+    --background: #0b0b0f; --foreground: #e8e8ee; --muted: #17171e;
+    --muted-foreground: #9a9aa8; --card: #13131a; --border: #26262f; --radius: 12px;
+    --chart-1: #6c5ce7; --chart-2: #00b894; --chart-3: #fdcb6e; --chart-4: #e17055;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--background); color: var(--foreground);
+    font-family: system-ui, -apple-system, sans-serif; line-height: 1.55; padding: 32px 0 64px; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+  header h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  header .sub { color: var(--muted-foreground); font-size: 14px; margin-bottom: 28px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted-foreground);
+       margin: 40px 0 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 18px 20px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0 0 8px; font-size: 14px; color: var(--muted-foreground); }
+  .card p:last-child { margin-bottom: 0; }
+  .card p b, .card p strong { color: var(--foreground); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0 4px; }
+  th { text-align: left; color: var(--muted-foreground); font-weight: 600; font-size: 12px;
+       text-transform: uppercase; letter-spacing: .06em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  code { background: var(--muted); border: 1px solid var(--border); border-radius: 5px;
+         padding: 1px 6px; font-family: ui-monospace, monospace; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px;
+         border-radius: 999px; margin-right: 6px; vertical-align: 1px; }
+  .t-good { background: rgba(0,184,148,.15); color: #00b894; }
+  .t-warn { background: rgba(253,203,110,.15); color: #fdcb6e; }
+  .t-key  { background: rgba(108,92,231,.18); color: #a29bfe; }
+  .pill { display:inline-block; background:#1c1c26; border:1px solid #2e2e3a; border-radius:999px;
+          padding:3px 12px; font-size:12px; color:#c9c9d4; margin:2px 4px 2px 0; }
+  .demo { display:flex; gap:10px; align-items:center; margin:6px 0; }
+  .demo .bar { flex:1; height:12px; border-radius:999px; background:#1e1e28; overflow:hidden; }
+  .demo .bar i { display:block; height:100%; border-radius:999px; }
+  .foot { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--border);
+          color: var(--muted-foreground); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Wavy — Mochy Design Language Analysis</h1>
+    <div class="sub">Decoded from Mochy Music's official screenshots, release notes and FAQ · basis for our desktop design system</div>
+  </header>
+
+  <h2>1 · What Mochy actually looks like (from real screens)</h2>
+
+  <div class="card">
+    <h3>Surfaces — "frosted stack", not liquid glass</h3>
+    <p>Near-black base (<code>#0a0a0c</code>–<code>#101014</code>) with elevated cards in large, very generous corner radii (~24–32px). The signature "Liquid Glass" branding is — per their own FAQ — <b>marketing for blur-based frosted surfaces</b>, not iOS-style refractive glass. Users begged for real liquid glass; the dev answered "No, and not now, maybe as modules."</p>
+    <p><span class="tag t-key">our takeaway</span> We can actually go one step further than Mochy on desktop: Chromium's <code>backdrop-filter</code> plus OS-level window materials (Windows Acrylic/Mica, macOS vibrancy) give real depth without Compose's GPU limits.</p>
+  </div>
+
+  <div class="card">
+    <h3>Hero artwork scrims</h3>
+    <p>Home and Artist screens open with <b>full-bleed artwork</b> that dissolves into the base via a dark gradient scrim ("Because you listen to… Madeon → Conro"). Content floats over the scrim. The blurred artwork reappears as a <b>background behind lyrics</b> and behind the poster-style player.</p>
+    <p><span class="tag t-key">our takeaway</span> Art-derived palette: extract dominant colors per track → drive scrims, accent color, and ambient glow. One artwork powers background, buttons, and player identity.</p>
+  </div>
+
+  <div class="card">
+    <h3>Floating bars, everywhere</h3>
+    <p>Navigation is a <b>floating pill bar</b> (4 icons, active icon gets a filled pill), the mini-player is a <b>translucent rounded pill</b> hovering over content, search fields are pill-shaped. Nothing is flush to the screen edge — everything floats.</p>
+  </div>
+
+  <div class="card">
+    <h3>Typography</h3>
+    <p>Bold high-contrast grotesque for UI and big display moments (lyrics headlines like "But I will carry it along" with <b>opacity-shifted karaoke highlighting</b>), paired with <b>monospace accents for data</b>: "PROFILE USR#5713806043", "3<sub>h</sub> 5<sub>m</sub> Total Listening time", "ID CARD OF roo". Playful copy ("swipe down here!!", "Hhhh-how to install?") keeps the tone human.</p>
+  </div>
+
+  <div class="card">
+    <h3>The quality chip — honesty as a design element</h3>
+    <p>Track titles carry a live codec badge: <span class="pill">AAC · 44.1 kHz</span> <span class="pill">OPUS · 48.0 kHz</span>. This is Mochy turning its provider chain into UI. <b>We designed the same thing into our architecture</b> (lossless chain with visible quality) — this badge is exactly how we surface FLAC vs opus vs fallback.</p>
+    <p><span class="tag t-good">already in our blueprint</span></p>
+  </div>
+
+  <div class="card">
+    <h3>Player styles &amp; modular everything</h3>
+    <p>Nine player layouts (Flagship, Poster, iPod, bedside, classic…), a style selector screen, a player editor, community modules for looks/sources/lyrics. Audio Lab ships an Equalizer, Reverb FX (Room/Studio/Bathroom/Plate + mix/room-size), Audio Quality selector, and Transition (crossfade) — all as big, tactile cards.</p>
+  </div>
+
+  <h2>2 · Motion system (from release notes &amp; FAQ)</h2>
+
+  <div class="card">
+    <h3>Motion rules Mochy learned the hard way</h3>
+    <p><b>• Never rebuild mid-animation.</b> Their 8.4.x notes: "Opening the player, its lyrics and queue pages, and its menus no longer rebuilds things mid-animation." State changes must not re-mount the tree during a transition.</p>
+    <p><b>• Animation speed is a user setting.</b> "Animation is too slow?" → "You can speed it up on customize page." Motion gets a global speed multiplier.</p>
+    <p><b>• Blur is GPU-policed.</b> "Frosted top bars are lighter on the GPU" (8.4.5); "App too laggy?" → "Disabling blur will helps." Every glass surface is engineered to a perf budget.</p>
+    <p><b>• The bar IS the player.</b> "Tap the bar, it works like the one in the app" — the mini-player morphs into the full player; it's a shared-element transition, not a page change.</p>
+  </div>
+
+  <h2>3 · Android → Desktop translation</h2>
+  <table>
+    <tr><th>Mochy technique</th><th>Our desktop equivalent</th></tr>
+    <tr><td>Compose frosted surfaces, GPU-tuned</td><td>CSS <code>backdrop-filter: blur()</code> + <code> saturate()</code>, with a perf mode that swaps to solid surfaces</td></tr>
+    <tr><td>Spring animations (Compose)</td><td><b>Framer Motion</b> springs — same physics vocabulary, shared-layout transitions</td></tr>
+    <tr><td>Mini bar → full player morph</td><td>Framer Motion <code>layoutId</code> shared-element: artwork &amp; bar morph seamlessly</td></tr>
+    <tr><td>Blur/customization pages</td><td>Settings: blur amount, corner radius, animation speed, performance mode</td></tr>
+    <tr><td>Art-derived scrims</td><td>Dominant-color extraction (node-vibrant) → CSS variables driving theme per track</td></tr>
+    <tr><td>Codec chip (AAC/OPUS)</td><td>Provider-chain badge: <span class="pill">FLAC · 44.1 kHz</span> <span class="pill">OPUS · 48 kHz</span> + non-silent fallback indicator</td></tr>
+    <tr><td>Word-by-word lyrics over blurred art</td><td>LRCLIB enhanced lyrics + karaoke opacity animation</td></tr>
+    <tr><td>Player styles (9 layouts)</td><td>Player style system: flagship / poster / compact at launch, module-ready later</td></tr>
+    <tr><td>—"true liquid glass" as future modules</td><td><span class="tag t-warn">we beat them</span> Windows <code>backgroundMaterial: acrylic</code> + macOS vibrancy for real OS glass behind the window</td></tr>
+  </table>
+
+  <h2>4 · Design tokens we'll codify</h2>
+  <div class="card">
+    <p><b>Base</b> <span class="pill">#0b0b0f</span> <b>Surface</b> <span class="pill">#13131a</span> <b>Glass</b> <span class="pill">rgba(20,20,28,.55) + blur(24px)</span> <b>Radius scale</b> <span class="pill">12 / 20 / 28px</span> <b>Motion</b> <span class="pill">spring, damping 20–26, speed ×0.5–×2</span> <b>Type</b> <span class="pill">Geist/Inter grotesque + mono for data</span></p>
+    <p><b>Accent is dynamic:</b> extracted from current artwork, with a fixed fallback palette.</p>
+  </div>
+
+  <h2>5 · Performance budget (learned from their pain)</h2>
+  <div class="card">
+    <div class="demo"><span style="font-size:12px;color:#9a9aa8;width:150px">Blur layers on screen</span><div class="bar"><i style="width:35%;background:#fdcb6e"></i></div><span style="font-size:12px">≤ 3 visible</span></div>
+    <div class="demo"><span style="font-size:12px;color:#9a9aa8;width:150px">Animated props</span><div class="bar"><i style="width:60%;background:#00b894"></i></div><span style="font-size:12px">transform/opacity only</span></div>
+    <div class="demo"><span style="font-size:12px;color:#9a9aa8;width:150px">Scrim images per track</span><div class="bar"><i style="width:50%;background:#6c5ce7"></i></div><span style="font-size:12px">1 cached, downscaled</span></div>
+    <p>Rule: blur surfaces never overlap each other; blur reads stay on non-animated containers; anything <code>&lt; 200ms</code> is a state change, not an animation.</p>
+  </div>
+
+  <div class="foot">
+    Wavy · design research doc · sources: Mochy screenshots, releases 8.2.3–8.4.6, FAQ · nothing copied — patterns only (Mochy is GPL-3.0; its design language is not its code)
+  </div>
+
+</div>
+</body>
+</html>

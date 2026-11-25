@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wavy — Research Learnings & Blueprint</title>
+<style>
+  :root {
+    --background: var(--background, #0b0b0f);
+    --foreground: var(--foreground, #e8e8ee);
+    --muted: var(--muted, #17171e);
+    --muted-foreground: var(--muted-foreground, #9a9aa8);
+    --card: var(--card, #13131a);
+    --border: var(--border, #26262f);
+    --primary: var(--primary, #6c5ce7);
+    --accent: var(--accent, #6c5ce7);
+    --radius: var(--radius, 12px);
+    --chart-1: #6c5ce7; --chart-2: #00b894; --chart-3: #fdcb6e;
+    --chart-4: #e17055; --chart-5: #74b9ff; --chart-6: #a29bfe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--background); color: var(--foreground);
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    line-height: 1.55; padding: 32px 0 64px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+  header h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  header .sub { color: var(--muted-foreground); font-size: 14px; margin-bottom: 32px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em;
+       color: var(--muted-foreground); margin: 40px 0 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 12px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0; font-size: 14px; color: var(--muted-foreground); }
+  .card p b, .card p strong { color: var(--foreground); font-weight: 600; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px;
+         border-radius: 999px; margin-right: 6px; vertical-align: 1px; }
+  .t-good { background: rgba(0,184,148,.15); color: #00b894; }
+  .t-warn { background: rgba(253,203,110,.15); color: #fdcb6e; }
+  .t-bad  { background: rgba(225,112,85,.15); color: #e17055; }
+  .t-ref  { background: rgba(108,92,231,.18); color: #a29bfe; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0 4px; }
+  th { text-align: left; color: var(--muted-foreground); font-weight: 600; font-size: 12px;
+       text-transform: uppercase; letter-spacing: .06em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  .num { font-variant-numeric: tabular-nums; }
+  .stack { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .chip { font-size: 12.5px; background: var(--muted); border: 1px solid var(--border);
+          padding: 5px 12px; border-radius: 999px; }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+  .step { background: var(--muted); border: 1px solid var(--border); border-radius: 8px;
+          padding: 8px 14px; font-size: 13px; }
+  .arrow { color: var(--muted-foreground); font-size: 14px; }
+  .foot { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border);
+          color: var(--muted-foreground); font-size: 12.5px; }
+  code { background: var(--muted); border: 1px solid var(--border); border-radius: 5px;
+         padding: 1px 6px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Wavy — Research Learnings & Blueprint</h1>
+    <div class="sub">Desktop YouTube Music client · research summary from sessions 1–3 · niche, professional, lossless-capable</div>
+  </header>
+
+  <h2>1 · The problem decomposes into three</h2>
+  <div class="card"><p><b>Content access</b> (hard — no official desktop playback API) · <b>Runtime shell</b> (Electron vs Tauri) · <b>Product</b> (the differentiator). Mixing these up is what kills projects in this niche.</p></div>
+
+  <h2>2 · How to get the music — decision made</h2>
+  <table>
+    <tr><th>Approach</th><th>Verdict</th><th>Why</th></tr>
+    <tr><td>YouTube IFrame/IMA API (official)</td><td><span class="tag t-warn">rejected</span></td><td>ToS-safe but YouTube's UI constraints, weak audio control</td></tr>
+    <tr><td><b>InnerTube via YouTube.js</b></td><td><span class="tag t-good">chosen</span></td><td>Full search/stream/library control in pure JS; community patches endpoint shifts within days</td></tr>
+    <tr><td>yt-dlp-style extraction</td><td><span class="tag t-bad">deferred</span></td><td>Signature-decipher + bot-check rabbit hole; not for v1</td></tr>
+  </table>
+
+  <h2>3 · What the ecosystem taught us</h2>
+  <table>
+    <tr><th>Project</th><th>License</th><th>Lesson</th></tr>
+    <tr><td>pear-desktop <span class="num">(34k★)</span></td><td>MIT</td><td>Big players all <b>wrap the web player</b> — their UI is YouTube's site. A custom UI means rewriting ~70%. <b>Steal its plugin list: it's market research.</b></td></tr>
+    <tr><td>ytmdesktop <span class="num">(6.7k★)</span></td><td><b>GPL-3.0</b></td><td><span class="tag t-bad">trap</span> Forking it forces GPL on our whole app. Do not touch its code.</td></tr>
+    <tr><td>Snowify / MetroWave / GoyMusic</td><td>MIT</td><td>Proof that small custom-UI players work; borrow techniques, not forks</td></tr>
+    <tr><td>Monochrome <span class="num">(monochrome.tf)</span></td><td>Apache-2.0</td><td>Lossless FLAC source. Port its <code>LosslessAPI</code> client logic → our <code>LosslessProvider</code>. Its public API is instance-locked — <b>integrate via source code, not their website.</b></td></tr>
+    <tr><td>Mochy Music <span class="num">(Android)</span></td><td>GPL-3.0</td><td><b>Validated our exact pattern in production</b>: YT Music client + Monochrome as opt-in FLAC module. Architecture reference only (Kotlin, GPL).</td></tr>
+  </table>
+
+  <h2>4 · The critical design lesson (Mochy's flaw, issue #107)</h2>
+  <div class="card">
+    <p>Mochy's single FLAC endpoint congests at night and <b>silently falls back to opus</b>. Our provider chain must instead fail across sources before downgrading — and always show quality honestly:</p>
+    <div class="chain">
+      <span class="step">FLAC source A</span><span class="arrow">→</span>
+      <span class="step">FLAC source B</span><span class="arrow">→</span>
+      <span class="step">FLAC source C</span><span class="arrow">→</span>
+      <span class="step">YouTube 256kbps</span>
+    </div>
+    <p><b>Never silently downgrade. Surface it in the UI.</b> Community aggregator ReZenOnance already validates multi-backend racing.</p>
+  </div>
+
+  <h2>5 · Architecture rules we committed to</h2>
+  <div class="card"><p><b>1.</b> The renderer never talks to YouTube directly — everything crosses IPC through a <code>Provider</code> interface. Sources are swappable plugins.</p></div>
+  <div class="card"><p><b>2.</b> Provider chain: <code>YouTubeProvider</code> (primary catalog) + <code>LosslessProvider</code> (opt-in FLAC upgrade via ISRC/metadata matching, YouTube as fallback).</p></div>
+  <div class="card"><p><b>3.</b> SQLite persistence from day one (tracks, history, playlists); stream URLs expire in ~6h — always re-resolve.</p></div>
+
+  <h2>6 · The stack</h2>
+  <div class="card">
+    <div class="stack">
+      <span class="chip">Electron + TypeScript</span>
+      <span class="chip">React + Vite</span>
+      <span class="chip">Zustand</span>
+      <span class="chip">Tailwind</span>
+      <span class="chip">youtube.js (main process)</span>
+      <span class="chip">better-sqlite3</span>
+      <span class="chip">LosslessProvider (Apache-2.0 port)</span>
+      <span class="chip">electron-builder</span>
+    </div>
+  </div>
+
+  <h2>7 · Legal &amp; distribution posture</h2>
+  <table>
+    <tr><th>Decision</th><th>Rationale</th></tr>
+    <tr><td>Lossless = strictly <b>opt-in, off by default</b></td><td>It's one level grayer than YouTube playback — user takes the step</td></tr>
+    <tr><td>Distribute via <b>GitHub releases only</b></td><td>No MS Store / app stores for InnerTube-based apps</td></tr>
+    <tr><td>Optional "log in to YTM" for library sync</td><td>Never required — full experience without an account (Mochy pattern)</td></tr>
+    <tr><td>Monthly maintenance budget</td><td>YouTube rotates endpoints; YouTube.js community patches fast</td></tr>
+  </table>
+
+  <h2>8 · Build order</h2>
+  <div class="chain">
+    <span class="step">1 · Skeleton + YouTube.js search→stream→play</span><span class="arrow">→</span>
+    <span class="step">2 · Queue, media keys, SMTC, persistence</span><span class="arrow">→</span>
+    <span class="step">3 · Library sync, playlists, radio</span><span class="arrow">→</span>
+    <span class="step">4 · Lossless provider + quality indicator</span><span class="arrow">→</span>
+    <span class="step">5 · Themes, lyrics, Discord, LastFM</span><span class="arrow">→</span>
+    <span class="step">6 · Gapless, preload, error recovery, packaging</span>
+  </div>
+
+  <div class="foot">
+    Wavy · blueprint doc · research basis: pear-desktop, Mochy Music, Monochrome, YouTube.js · licenses respected: nothing GPL enters the codebase
+  </div>
+
+</div>
+</body>
+</html>
