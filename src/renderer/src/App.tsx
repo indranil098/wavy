@@ -1,14 +1,11 @@
-import { AnimatePresence } from 'framer-motion';
 import { useEffect } from 'react';
 import { useStore } from './store';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Home } from './components/Home';
-import { MiniPlayer } from './components/MiniPlayer';
-import { FullPlayer } from './components/FullPlayer';
+import { Player } from './components/Player';
 
 export default function App() {
-  const expanded = useStore((s) => s.expanded);
   const view = useStore((s) => s.view);
 
   // Global keyboard controls
@@ -43,17 +40,8 @@ export default function App() {
           {view === 'settings' && <div className="stub">Settings are coming in phase 5.</div>}
         </main>
       </div>
-      {/* Only one of the two shares the layoutId at a time — this is what makes
-          the pill ↔ full-player morph clean and the back button reliable. */}
-      <AnimatePresence>
-        {expanded ? (
-          <FullPlayer key="fullplayer" />
-        ) : (
-          <div className="mini-wrap">
-            <MiniPlayer key="miniplayer" />
-          </div>
-        )}
-      </AnimatePresence>
+      {/* single always-mounted player — two presentation states, no morph races */}
+      <Player />
     </div>
   );
 }
