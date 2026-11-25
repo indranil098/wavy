@@ -3,7 +3,8 @@ const { ipcMain, BrowserWindow, net } = electron;
 import { search, resolveStream } from './providers/youtube';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
-import type { LyricLine } from '../shared/types';
+import { loadLibrary, getLibrary, patchLibrary } from './library';
+import type { LyricLine, Track } from '../shared/types';
 
 export function registerIpc() {
   ipcMain.handle('wavy:search', (_e, query: string) => search(String(query ?? '').trim()));
@@ -18,6 +19,17 @@ export function registerIpc() {
     'wavy:lyrics',
     (_e, input: { videoId: string; title: string; author: string; album?: string; duration?: number; provider?: string }) =>
       getLyrics(input, input.provider ?? 'auto')
+  );
+
+  ipcMain.handle('wavy:library:get', () => {
+    loadLibrary();
+    return getLibrary();
+  });
+
+  ipcMain.handle(
+    'wavy:library:patch',
+    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null }) =>
+      patchLibrary(patch)
   );
 
   // CORS-proof image bytes for canvas color extraction — proxied through main

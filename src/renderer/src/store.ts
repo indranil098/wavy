@@ -31,12 +31,18 @@ interface PlayerStore {
   lyricsState: 'idle' | 'loading' | 'ready' | 'none';
   lyricsProvider: string;
   providers: LyricProviderMeta[];
-  view: 'home' | 'library' | 'settings';
+  recents: Track[];
+  hydrated: boolean;
+  view: 'home' | 'queue' | 'library' | 'settings';
   query: string;
   results: Track[];
   searching: boolean;
   error?: string;
   setLyricsProvider: (p: string) => void;
+  playFromQueue: (i: number) => void;
+  removeFromQueue: (i: number) => void;
+  clearUpNext: () => void;
+  playRecents: (i: number) => void;
   play: (queue: Track[], index: number) => void;
   toggle: () => void;
   next: () => void;
@@ -59,6 +65,18 @@ async function load(track: Track) {
     audio.src = `wavy-stream://s/${track.videoId}`;
     await audio.play();
     useStore.setState({ loading: false, quality: info.quality });
+
+    // remember in recents + persist the session (queue restore on next boot)
+    {
+      const s = useStore.getState();
+      const recents = [track, ...s.recents.filter((r) => r.videoId !== track.videoId)].slice(0, 100);
+      const idx = s.queue.findIndex((t) => t.videoId === track.videoId);
+      useStore.setState({ recents });
+      persistLibrary({
+        recents,
+        session: s.queue.length ? { queue: s.queue, index: idx >= 0 ? idx : s.index } : null
+      });
+    }
 
     // lyrics — fetched after playback starts so they never block music
     void window.wavy
@@ -98,6 +116,46 @@ async function load(track: Track) {
   }
 }
 
+
+/* ------------------------------------------------------------- persistence */
+
+function persistLibrary(extra?: { recents?: Track[]; session?: { queue: Track[]; index: number } | null }) {
+  const s = useStore.getState();
+  void window.wavy.libraryPatch({
+    recents: extra?.recents ?? s.recents,
+    likes: s.likes,
+    session: extra?.session ?? (s.queue.length ? { queue: s.queue, index: s.index } : null)
+  });
+}
+
+// hydrate once at boot: restore likes, recents, and the last queue (paused)
+void window.wavy
+  .libraryGet()
+  .then((lib) => {
+    const migrated =
+      lib.likes && Object.keys(lib.likes).length
+        ? lib.likes
+        : (() => {
+            try {
+              return JSON.parse(localStorage.getItem('wavy-likes') ?? '{}') as Record<string, boolean>;
+            } catch {
+              return {};
+            }
+          })();
+    const state: Partial<PlayerStore> = {
+      likes: migrated,
+      recents: lib.recents ?? [],
+      hydrated: true
+    };
+    if (lib.session?.queue?.length) {
+      state.queue = lib.session.queue;
+      state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
+    }
+    useStore.setState(state);
+    if (localStorage.getItem('wavy-likes')) localStorage.removeItem('wavy-likes');
+  })
+  .catch(() => useStore.setState({ hydrated: true }));
+
 export const useStore = create<PlayerStore>((set, get) => ({
   queue: [],
   index: -1,
@@ -121,11 +179,39 @@ export const useStore = create<PlayerStore>((set, get) => ({
   lyricsState: 'idle',
   lyricsProvider: localStorage.getItem('wavy-lyrics-provider') ?? 'auto',
   providers: [],
+  recents: [],
+  hydrated: false,
   view: 'home',
   query: '',
   results: [],
   searching: false,
   error: undefined,
+
+  playFromQueue: (i) => {
+    const { queue } = get();
+    if (i < 0 || i >= queue.length) return;
+    set({ index: i });
+    void load(queue[i]);
+  },
+
+  removeFromQueue: (i) =>
+    set((s) => {
+      if (i === s.index) return {}; // can't remove the playing track
+      const queue = s.queue.filter((_, j) => j !== i);
+      const index = i < s.index ? s.index - 1 : s.index;
+      return { queue, index };
+    }),
+
+  clearUpNext: () => set((s) => ({ queue: s.queue.slice(0, s.index + 1) })),
+
+  playRecents: (i) => {
+    const { recents } = get();
+    const track = recents[i];
+    if (!track) return;
+    const queue = [track, ...recents.filter((_, j) => j !== i)];
+    set({ queue, index: 0 });
+    void load(track);
+  },
 
   setLyricsProvider: (p) => {
     localStorage.setItem('wavy-lyrics-provider', p);
@@ -152,6 +238,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
 
   play: (queue, index) => {
     set({ queue, index, error: undefined });
+    persistLibrary({ session: { queue, index } });
     void load(queue[index]);
   },
 
@@ -228,7 +315,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
       const track = s.queue[s.index];
       if (!track) return {};
       const likes = { ...s.likes, [track.videoId]: !s.likes[track.videoId] };
-      localStorage.setItem('wavy-likes', JSON.stringify(likes));
+      queueMicrotask(() => persistLibrary());
       return { likes };
     }),
 

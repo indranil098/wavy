@@ -3,7 +3,8 @@ import { Icon } from './Icons';
 
 const items = [
   { id: 'home', label: 'Home', icon: 'home' },
-  { id: 'library', label: 'Library', icon: 'library' },
+  { id: 'queue', label: 'Up next', icon: 'library' },
+  { id: 'library', label: 'Library', icon: 'heart' },
   { id: 'settings', label: 'Settings', icon: 'settings' }
 ] as const;
 
@@ -26,7 +27,7 @@ export function Sidebar() {
         ))}
       </div>
       <div className="sidebar-foot">
-        <span className="side-note">v0.1.0 · phase 1</span>
+        <span className="side-note">v0.2.0 · queue + library</span>
       </div>
     </nav>
   );

@@ -3,6 +3,9 @@ import { useStore } from './store';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Home } from './components/Home';
+import { Queue } from './components/Queue';
+import { Library } from './components/Library';
+import { Settings } from './components/Settings';
 import { Player } from './components/Player';
 
 export default function App() {
@@ -36,8 +39,9 @@ export default function App() {
         <Sidebar />
         <main className="view">
           {view === 'home' && <Home />}
-          {view === 'library' && <div className="stub">Library is coming in phase 3.</div>}
-          {view === 'settings' && <div className="stub">Settings are coming in phase 5.</div>}
+          {view === 'queue' && <Queue />}
+          {view === 'library' && <Library />}
+          {view === 'settings' && <Settings />}
         </main>
       </div>
       {/* single always-mounted player — two presentation states, no morph races */}

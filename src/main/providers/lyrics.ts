@@ -61,10 +61,27 @@ export async function getLyrics(
     const s = sourceById(provider);
     if (s) {
       const lines = await s.fetch(q).catch(() => null);
-      if (lines?.length) {
+      // a word-tier provider that only returned line timing is not good enough —
+      // keep hunting the rest of the chain for real word timing
+      const hasWords = !!lines?.some((l) => l.words?.length);
+      if (lines?.length && (hasWords || s.tier === 'line')) {
         const norm = ensureWordSpacing(lines);
         cache.set(key, { lines: norm, ts: Date.now() });
         return norm;
+      }
+      const best = lines?.length ? { lines: ensureWordSpacing(lines), from: s.id } : null;
+      for (const alt of AUTO_ORDER) {
+        if (alt.id === s.id) continue;
+        const altLines = await alt.fetch(q).catch(() => null);
+        if (altLines?.some((l) => l.words?.length)) {
+          const norm = ensureWordSpacing(altLines);
+          cache.set(key, { lines: norm, ts: Date.now() });
+          return norm;
+        }
+      }
+      if (best) {
+        cache.set(key, { lines: best.lines, ts: Date.now() });
+        return best.lines;
       }
     }
     return null;
