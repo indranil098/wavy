@@ -24,3 +24,18 @@ export interface StreamInfo {
   videoId: string;
   quality?: QualityInfo;
 }
+
+export interface LyricWord {
+  text: string;
+  /** ms */
+  start: number;
+  /** ms */
+  end: number;
+}
+
+export interface LyricLine {
+  time: number;
+  text: string;
+  /** word-level timing (Kugou KRC) when available */
+  words?: LyricWord[];
+}

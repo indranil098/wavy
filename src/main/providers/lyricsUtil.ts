@@ -1,0 +1,150 @@
+import type { LyricLine, LyricWord } from '../../shared/types';
+
+/** identifying User-Agent — required by lrc.red and appreciated by lrclib/unison */
+export const UA = 'Wavy/0.1.0 (open-source desktop YouTube Music player)';
+
+export interface LyricsQuery {
+  videoId: string;
+  title: string;
+  author: string;
+  album?: string;
+  duration?: number;
+  /** optional key for keyed providers (BetterLyrics) */
+  apiKey?: string;
+}
+
+export interface LyricsSource {
+  id: string;
+  name: string;
+  /** serves word-level timing */
+  wordLevel: boolean;
+  /** finest timing this source usually provides — Auto prefers syllable > word > line */
+  tier: 'syllable' | 'word' | 'line';
+  note?: string;
+  fetch(q: LyricsQuery): Promise<LyricLine[] | null>;
+}
+
+/** Strip parenthesized noise so provider lookups match better. */
+export function cleanTitle(title: string): string {
+  return title
+    .replace(/\s*[-–]\s*(Official|Lyric|Audio|Video|HD|4K).*$/i, '')
+    .replace(/【[^】]*】/g, '')
+    .replace(/（[^）]*）/g, '')
+    .replace(/「[^」]*」/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .trim();
+}
+
+export function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const curr = [i];
+    for (let j = 1; j <= n; j++) {
+      curr[j] = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + (a[i - 1].toLowerCase() === b[j - 1].toLowerCase() ? 0 : 1)
+      );
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+export function similarity(s1: string, s2: string): number {
+  const a = s1.toLowerCase();
+  const b = s2.toLowerCase();
+  if (a === b) return 1;
+  if (a.includes(b) || b.includes(a)) return 0.8;
+  return 1 - levenshtein(a, b) / Math.max(a.length, b.length);
+}
+
+/** "1:23.456" | "01:02:03.4" | "83.5" → ms */
+export function ttmlTimeMs(s: string): number {
+  const parts = s.split(':');
+  if (parts.some((p) => p.trim() === '' || Number.isNaN(Number(p)))) return NaN;
+  let total = 0;
+  for (const p of parts) total = total * 60 + Number(p);
+  return Math.round(total * 1000);
+}
+
+export function parseLrc(lrc: string): LyricLine[] {
+  const out: LyricLine[] = [];
+  for (const raw of lrc.split('\n')) {
+    const m = raw.match(/\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
+    if (!m) continue;
+    const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+    const text = m[3].trim();
+    if (text) out.push({ time, text });
+  }
+  return out;
+}
+
+/**
+ * Word-timed sources (KuGou, Binimum TTML) often emit bare tokens without spaces.
+ * For Latin-script lyrics, insert timed space-words between tokens so text reads
+ * naturally and the karaoke sweep includes the gaps. CJK lyrics are left alone.
+ */
+export function ensureWordSpacing(lines: LyricLine[]): LyricLine[] {
+  const CJK = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3400-\u4dbf]/;
+  return lines.map((line) => {
+    if (!line.words?.length) return line;
+    const joined = line.words.map((w) => w.text).join('');
+    if (/\s/.test(joined) || CJK.test(joined) || !/[A-Za-z\u00C0-\u024F]/.test(joined)) return line;
+    const words: LyricWord[] = [];
+    for (let i = 0; i < line.words.length; i++) {
+      const w = line.words[i];
+      words.push(w);
+      const next = line.words[i + 1];
+      if (next && !/\s$/.test(w.text) && !/^\s/.test(next.text)) {
+        words.push({ text: ' ', start: w.end, end: next.start });
+      }
+    }
+    return { ...line, text: words.map((w) => w.text).join('').trim(), words };
+  });
+}
+
+/** Parse Apple-style TTML (word-level <span begin= end=> inside <p>) into lines. */
+export function parseTtml(xml: string): LyricLine[] {
+  const lines: LyricLine[] = [];
+  const pRe = /<p([^>]*)>([\s\S]*?)<\/p>/g;
+  let pm: RegExpExecArray | null;
+  while ((pm = pRe.exec(xml))) {
+    const attrs = pm[1];
+    const inner = pm[2];
+    const beginAttr = attrs.match(/begin="([^"]+)"/)?.[1];
+    const spans: LyricWord[] = [];
+    const spanRe = /<span([^>]*)>([\s\S]*?)<\/span>/g;
+    let sm: RegExpExecArray | null;
+    let sawWords = false;
+    while ((sm = spanRe.exec(inner))) {
+      const text = sm[2]
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+      if (text.trim()) sawWords = true;
+      const s = ttmlTimeMs(sm[1].match(/begin="([^"]+)"/)?.[1] ?? '');
+      const e = ttmlTimeMs(sm[1].match(/end="([^"]+)"/)?.[1] ?? '');
+      if (Number.isNaN(s) || Number.isNaN(e) || !text) continue;
+      spans.push({ text, start: s, end: e });
+    }
+    if (!spans.length) continue;
+    const pBegin = ttmlTimeMs(beginAttr ?? '');
+    const lineStart = Number.isNaN(pBegin) ? spans[0].start : pBegin;
+    const text = spans.map((w) => w.text).join('');
+    lines.push({
+      time: lineStart / 1000,
+      text: sawWords ? text : text.trim(),
+      words: sawWords ? spans : undefined
+    });
+  }
+  return lines;
+}

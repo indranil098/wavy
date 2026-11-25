@@ -1,11 +1,18 @@
 import { create } from 'zustand';
-import type { Track, QualityInfo } from '../../shared/types';
+import type { Track, QualityInfo, LyricLine } from '../../shared/types';
 
 export const audio = new Audio();
 
 // restore persisted volume
 const initialVolume = Math.min(1, Math.max(0, Number(localStorage.getItem('wavy-volume') ?? 0.8)));
 audio.volume = initialVolume;
+
+export interface LyricProviderMeta {
+  id: string;
+  name: string;
+  wordLevel: boolean;
+  note?: string;
+}
 
 interface PlayerStore {
   queue: Track[];
@@ -17,17 +24,28 @@ interface PlayerStore {
   duration: number;
   quality?: QualityInfo;
   volume: number;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  likes: Record<string, boolean>;
+  lyrics: LyricLine[];
+  lyricsState: 'idle' | 'loading' | 'ready' | 'none';
+  lyricsProvider: string;
+  providers: LyricProviderMeta[];
   view: 'home' | 'library' | 'settings';
   query: string;
   results: Track[];
   searching: boolean;
   error?: string;
+  setLyricsProvider: (p: string) => void;
   play: (queue: Track[], index: number) => void;
   toggle: () => void;
   next: () => void;
   prev: () => void;
   seek: (t: number) => void;
   setVolume: (v: number) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  toggleLike: () => void;
   setExpanded: (v: boolean) => void;
   setView: (v: PlayerStore['view']) => void;
   setQuery: (q: string) => void;
@@ -35,12 +53,29 @@ interface PlayerStore {
 }
 
 async function load(track: Track) {
-  useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0 });
+  useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0, lyrics: [], lyricsState: 'loading' });
   try {
     const info = await window.wavy.resolve(track.videoId);
     audio.src = `wavy-stream://s/${track.videoId}`;
     await audio.play();
     useStore.setState({ loading: false, quality: info.quality });
+
+    // lyrics — fetched after playback starts so they never block music
+    void window.wavy
+      .lyrics({
+        videoId: track.videoId,
+        title: track.title,
+        author: track.author,
+        album: track.album,
+        duration: track.duration,
+        provider: useStore.getState().lyricsProvider
+      })
+      .then((lines) => {
+        const cur = useStore.getState();
+        if (cur.queue[cur.index]?.videoId !== track.videoId) return; // user moved on
+        useStore.setState({ lyrics: lines ?? [], lyricsState: lines?.length ? 'ready' : 'none' });
+      })
+      .catch(() => useStore.setState({ lyricsState: 'none' }));
 
     // System media controls (works via MediaSession in Chromium/Electron)
     if ('mediaSession' in navigator && track.thumb) {
@@ -73,11 +108,47 @@ export const useStore = create<PlayerStore>((set, get) => ({
   duration: 0,
   quality: undefined,
   volume: initialVolume,
+  shuffle: false,
+  repeat: 'off',
+  likes: (() => {
+    try {
+      return JSON.parse(localStorage.getItem('wavy-likes') ?? '{}') as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  })(),
+  lyrics: [],
+  lyricsState: 'idle',
+  lyricsProvider: localStorage.getItem('wavy-lyrics-provider') ?? 'auto',
+  providers: [],
   view: 'home',
   query: '',
   results: [],
   searching: false,
   error: undefined,
+
+  setLyricsProvider: (p) => {
+    localStorage.setItem('wavy-lyrics-provider', p);
+    set({ lyricsProvider: p, lyrics: [], lyricsState: 'loading' });
+    const { queue, index } = get();
+    const track = queue[index];
+    if (!track) return;
+    void window.wavy
+      .lyrics({
+        videoId: track.videoId,
+        title: track.title,
+        author: track.author,
+        album: track.album,
+        duration: track.duration,
+        provider: p
+      })
+      .then((lines) => {
+        const cur = useStore.getState();
+        if (cur.queue[cur.index]?.videoId !== track.videoId) return;
+        set({ lyrics: lines ?? [], lyricsState: lines?.length ? 'ready' : 'none' });
+      })
+      .catch(() => useStore.setState({ lyricsState: 'none' }));
+  },
 
   play: (queue, index) => {
     set({ queue, index, error: undefined });
@@ -90,10 +161,18 @@ export const useStore = create<PlayerStore>((set, get) => ({
   },
 
   next: () => {
-    const { queue, index } = get();
+    const { queue, index, repeat } = get();
+    if (repeat === 'one') {
+      audio.currentTime = 0;
+      void audio.play();
+      return;
+    }
     if (index + 1 < queue.length) {
       set({ index: index + 1 });
       void load(queue[index + 1]);
+    } else if (repeat === 'all' && queue.length) {
+      set({ index: 0 });
+      void load(queue[0]);
     } else {
       audio.pause();
     }
@@ -126,6 +205,32 @@ export const useStore = create<PlayerStore>((set, get) => ({
   setExpanded: (v) => set({ expanded: v }),
   setView: (v) => set({ view: v }),
   setQuery: (q) => set({ query: q }),
+
+  toggleShuffle: () =>
+    set((s) => {
+      const shuffle = !s.shuffle;
+      if (!shuffle) return { shuffle };
+      // shuffle the queue, keeping the current track first
+      const current = s.queue[s.index];
+      const rest = s.queue.filter((_, i) => i !== s.index);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      return { shuffle, queue: current ? [current, ...rest] : s.queue, index: current ? 0 : s.index };
+    }),
+
+  cycleRepeat: () =>
+    set((s) => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' })),
+
+  toggleLike: () =>
+    set((s) => {
+      const track = s.queue[s.index];
+      if (!track) return {};
+      const likes = { ...s.likes, [track.videoId]: !s.likes[track.videoId] };
+      localStorage.setItem('wavy-likes', JSON.stringify(likes));
+      return { likes };
+    }),
 
   doSearch: async (q) => {
     set({ searching: true, error: undefined });

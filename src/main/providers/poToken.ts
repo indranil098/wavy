@@ -1,5 +1,6 @@
 import electron from 'electron';
 const { BrowserWindow, ipcMain, app } = electron;
+type BrowserWindowType = InstanceType<typeof electron.BrowserWindow>;
 import { join } from 'node:path';
 
 /**
@@ -14,11 +15,11 @@ interface PendingRequest {
 }
 
 const pending = new Map<number, PendingRequest>();
-let win: BrowserWindow | null = null;
+let win: BrowserWindowType | null = null;
 let ready = false;
 let reqId = 0;
 
-function createWindow(): BrowserWindow {
+function createWindow(): BrowserWindowType {
   const w = new BrowserWindow({
     show: false,
     width: 480,
@@ -46,7 +47,7 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
-export async function ensureAttestWindow(): Promise<BrowserWindow> {
+export async function ensureAttestWindow(): Promise<BrowserWindowType> {
   if (win && !win.isDestroyed() && ready) return win;
   if (!win || win.isDestroyed()) {
     win = createWindow();

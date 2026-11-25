@@ -1,5 +1,6 @@
 import electron from 'electron';
 const { app, BrowserWindow, Menu, protocol, net } = electron;
+type BrowserWindowType = InstanceType<typeof electron.BrowserWindow>;
 import { join } from 'node:path';
 import { registerIpc } from './ipc';
 import { getStream } from './providers/youtube';
@@ -19,7 +20,7 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
-function createWindow(): BrowserWindow {
+function createWindow(): BrowserWindowType {
   const win = new BrowserWindow({
     width: 1120,
     height: 720,
@@ -33,7 +34,9 @@ function createWindow(): BrowserWindow {
       preload: join(import.meta.dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      // a music player's visuals must keep animating when unfocused
+      backgroundThrottling: false
     }
   });
 
@@ -103,6 +106,7 @@ if (process.env.WAVY_SMOKE) {
         console.log('[smoke] tracks:', tracks.length);
         if (!tracks.length) throw new Error('no tracks');
         const s = await getStream(tracks[0].videoId);
+        if (!s) throw new Error('no stream');
         console.log('[smoke] quality:', JSON.stringify(s.quality), '| pot:', s.url.includes('pot='));
         // byte-level inspection across several tracks
         for (const t of tracks.slice(0, 6)) {
@@ -118,6 +122,7 @@ if (process.env.WAVY_SMOKE) {
           }
         }
         for (const spec of ['bytes=0-1023', 'bytes=2000000-2000999', 'bytes=5000000-5000999']) {
+          if (!s) break;
           const r = await net.fetch(s.url, { headers: { range: spec } });
           console.log('[smoke]', spec, '→', r.status);
         }
