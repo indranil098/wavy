@@ -116,3 +116,5 @@ window.wavyAttest.onRequest(async (id, binding) => {
 });
 
 window.wavyAttest.ready();
+// Warm the attestation immediately — first play shouldn't wait for BotGuard
+void ensure();

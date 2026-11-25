@@ -128,7 +128,7 @@ export async function getStream(
 
   const cached = streamCache.get(videoId);
   if (!force && cached && Date.now() - cached.ts < STREAM_TTL) {
-    return { videoId, quality: cached.quality };
+    return { url: cached.url, quality: cached.quality };
   }
 
   const client = await getClient();
@@ -136,26 +136,43 @@ export async function getStream(
   let url: string | undefined;
 
   // 1) Music client — proper YouTube Music quality
+  let musicOk = false;
+  let iosOk = false;
   try {
     const info = (await client.music.getInfo(videoId)) as unknown as {
       streaming_data?: { adaptive_formats?: AudioFormat[] };
     };
     best = pickBestAudio(info.streaming_data?.adaptive_formats ?? []);
-    if (best) url = await streamUrlFor(best, (client as unknown as { session?: { player?: unknown } }).session?.player);
-  } catch {
+    if (best) {
+      url = await streamUrlFor(best, (client as unknown as { session?: { player?: unknown } }).session?.player);
+      if (url) musicOk = true;
+    }
+  } catch (err) {
+    console.error('[wavy] music getInfo failed:', err);
     best = undefined;
   }
 
   // 2) Fallback: iOS client returns plain, decipher-free URLs
   if (!url) {
-    const info = (await client.getInfo(videoId, { client: 'IOS' })) as unknown as {
-      streaming_data?: { adaptive_formats?: AudioFormat[] };
-    };
-    best = pickBestAudio(info.streaming_data?.adaptive_formats ?? []);
-    if (best) url = await streamUrlFor(best, (client as unknown as { session?: { player?: unknown } }).session?.player);
+    try {
+      const info = (await client.getInfo(videoId, { client: 'IOS' })) as unknown as {
+        streaming_data?: { adaptive_formats?: AudioFormat[] };
+      };
+      best = pickBestAudio(info.streaming_data?.adaptive_formats ?? []);
+      if (best) {
+        url = await streamUrlFor(best, (client as unknown as { session?: { player?: unknown } }).session?.player);
+        if (url) iosOk = true;
+      }
+    } catch (err) {
+      console.error('[wavy] ios getInfo failed:', err);
+      best = undefined;
+    }
   }
 
-  if (!best || !url) return null;
+  if (!best || !url) {
+    console.error(`[wavy] no stream for ${videoId} | music:${musicOk ? 'ok' : 'fail'} ios:${iosOk ? 'ok' : 'fail'}`);
+    return null;
+  }
 
   // Content-bound PO token per video — this is what lifts the 1 MiB gate.
   const pot = await mintContentPot(videoId);
