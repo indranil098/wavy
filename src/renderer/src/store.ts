@@ -140,6 +140,10 @@ interface PlayerStore {
   recents: Track[];
   hydrated: boolean;
   auth: { authed: boolean; account: AuthAccount | null };
+  /** app version from the packaged shell — sidebar shows it, updater keys off it */
+  appVersion: string;
+  /** GitHub-release auto-update state, driven by main-process events */
+  updater: { status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'; next?: string; percent?: number; mbps?: number; message?: string };
   homeFeed: FeedSection[];
   homeState: 'idle' | 'loading' | 'ready';
   /** BitChord feed: later shelves load as a sentinel nears the bottom */
@@ -486,6 +490,8 @@ export const useStore = create<PlayerStore>((set, get) => ({
   recents: [],
   hydrated: false,
   auth: { authed: false, account: null },
+  appVersion: '0.0.0',
+  updater: { status: 'idle' },
   homeFeed: [],
   homeState: 'idle',
   feedHasMore: false,
@@ -1066,6 +1072,34 @@ void (async () => {
   // whether the account-scoped feed needs a refetch.
   window.wavy.onAuthChanged((info) => {
     useStore.getState().setAuth(info);
+  });
+
+  // app version for the sidebar's version note
+  window.wavy.appVersion?.().then((v) => useStore.setState({ appVersion: v })).catch(() => {});
+
+  // GitHub-release auto-update: check → available → downloading → ready.
+  // autoDownload is on in main, so 'available' is transient — the download
+  // starts immediately and the sidebar just reports it.
+  window.wavy.onUpdater?.((info) => {
+    const status =
+      info.type === 'checking'
+        ? 'checking'
+        : info.type === 'available'
+          ? 'downloading'
+          : info.type === 'downloading'
+            ? 'downloading'
+            : info.type === 'ready'
+              ? 'ready'
+              : 'error';
+    const patch: PlayerStore['updater'] =
+      info.type === 'downloading'
+        ? { status, percent: info.percent, mbps: info.mbps }
+        : info.type === 'ready' || info.type === 'available'
+          ? { status, next: info.next }
+          : info.type === 'error'
+            ? { status, message: info.message }
+            : { status };
+    useStore.setState({ updater: patch });
   });
 
   void fetchHomeFeed();

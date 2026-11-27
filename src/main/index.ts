@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, protocol, net, type BrowserWindow as Electron
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
 import { registerIpc } from './ipc';
+import { initUpdater } from './updater';
 import { getStream, streamCache } from './providers/youtube';
 import { rerouteOnFailure } from './resolver';
 import { initAuth } from './providers/auth';
@@ -121,6 +122,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   initAuth();
   registerIpc();
+  initUpdater();
 
   protocol.handle('wavy-stream', async (req) => {
     const videoId = new URL(req.url).pathname.replace(/^\//, '');

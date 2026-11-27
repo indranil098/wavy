@@ -1,0 +1,48 @@
+# electron-builder — packaging + the auto-update feed.
+#
+# The `publish` block is what makes the updater work: electron-builder writes
+# it into the packaged app as resources/app-update.yml, and electron-updater
+# reads it at runtime to find GitHub Releases. Requires electron-updater in
+# `dependencies` (it stays external to the main bundle, like every dep).
+
+appId: dev.wavy.desktop
+productName: Wavy
+directories:
+  buildResources: resources
+  output: release
+files:
+  - out/**
+  - package.json
+asar: true
+publish:
+  provider: github
+  owner: indranil098
+  repo: wavy
+
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+mac:
+  icon: resources/icon.png
+  category: public.app-category.music
+  target:
+    - dmg
+  # signed + notarized builds are a later step; updater fails gracefully
+  # without them, so keep discovery off in CI
+  identity: null
+
+linux:
+  icon: resources/icon.png
+  category: Audio
+  target:
+    - AppImage

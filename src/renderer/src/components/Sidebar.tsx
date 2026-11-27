@@ -14,6 +14,10 @@ export function Sidebar() {
   const view = useStore((s) => s.view);
   const setView = useStore((s) => s.setView);
   const setShortcutsOpen = useStore((s) => s.setShortcutsOpen);
+  const appVersion = useStore((s) => s.appVersion);
+  const updater = useStore((s) => s.updater);
+  const updaterInstall = () => window.wavy.updaterInstall();
+  const updaterCheck = () => void window.wavy.updaterCheck().catch(() => {});
 
   return (
     <nav className="sidebar">
@@ -52,7 +56,32 @@ export function Sidebar() {
           <span>Shortcuts</span>
           <kbd>?</kbd>
         </button>
-        <span className="side-note">v0.3.0 · thumbnails + matching</span>
+        {/* the update surface: quiet when idle, one row at a time when an
+            update is in flight. Downloads start automatically in main — the
+            row only reports, and the button finishes what the app began. */}
+        {updater.status === 'downloading' && (
+          <div className="side-update" role="status">
+            <div className="side-update-row">
+              <span>Updating</span>
+              <span>{Math.round(updater.percent ?? 0)}%</span>
+            </div>
+            <div className="side-update-track">
+              <div className="side-update-fill" style={{ width: `${Math.min(100, updater.percent ?? 0)}%` }} />
+            </div>
+          </div>
+        )}
+        {updater.status === 'ready' && (
+          <button className="side-update-btn" onClick={updaterInstall} title={`Wavy v${updater.next} is downloaded — restart to apply it`}>
+            <Icon name="repeat" size={14} />
+            <span>Restart to update</span>
+          </button>
+        )}
+        {updater.status === 'error' && (
+          <button className="side-update-btn is-quiet" onClick={updaterCheck} title={updater.message}>
+            <span>Update check failed — retry</span>
+          </button>
+        )}
+        <span className="side-note">v{appVersion}</span>
       </div>
     </nav>
   );

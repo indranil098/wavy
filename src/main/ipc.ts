@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, net } from 'electron';
+import { ipcMain, BrowserWindow, net, app } from 'electron';
 import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
@@ -14,6 +14,7 @@ import {
 } from './providers/auth';
 import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, resetFeedSession, searchEverything } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
+import { checkForUpdate, installUpdate } from './updater';
 import type { Track } from '../shared/types';
 import type { FeedSection } from '../shared/feed';
 
@@ -276,4 +277,9 @@ export function registerIpc() {
       win.close();
     }
   });
+
+  // updater actions from the sidebar / settings
+  ipcMain.handle('wavy:app:version', () => app.getVersion());
+  ipcMain.handle('wavy:updater:check', () => checkForUpdate());
+  ipcMain.on('wavy:updater:install', () => installUpdate());
 }

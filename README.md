@@ -25,6 +25,7 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 - **Synced lyrics with karaoke timing.** A provider registry picks the best source automatically, tiered by alignment quality — syllable > word > line.
 - **AutoMix.** A port of [David Finnegan's AutoMix engine](https://github.com/heydavidf/automix) (adapted for the web via [BitChord](https://github.com/kushagrasinghx/BitChord)): beat/bar/phrase grids, phase-locked decks, equal-power blends, bass swaps, and a Signalsmith-stretch loop mix for short outgoing tracks. Crossfade length and transition style are configurable per session.
 - **Design that holds up.** Mochy-derived design tokens, Space Grotesk display type, artwork-sampled palettes with luminosity clamping, and a progressive-blur edge dissolve. Motion runs on one spring vocabulary with an adjustable speed dial; every glass effect can be switched off for high-refresh displays.
+- **Self-updating.** On every launch the app checks [GitHub Releases](https://github.com/indranil098/wavy/releases), downloads new versions in the background, shows live progress in the sidebar, and applies the update when you click **Restart to update** — or silently on the next app close.
 
 ## Features
 
@@ -131,6 +132,19 @@ src/
 ## AutoMix licensing note
 
 `src/renderer/src/audio/automix/` derives from the [AutoMix](https://github.com/heydavidf/automix) engine (AGPL-3.0-only, © David Finnegan) as adapted for the web by [BitChord](https://github.com/kushagrasinghx/BitChord). See [NOTICE.md](src/renderer/src/audio/automix/NOTICE.md) for what was ported and what was changed. Because of this, Wavy is distributed under **AGPL-3.0-only**.
+
+## How updates reach users
+
+The app ships over its own GitHub Releases via [electron-updater](https://github.com/electron-userland/electron-builder), with no separate update server:
+
+1. **Ship it:** bump `package.json` version, commit, tag, push —
+   ```bash
+   git tag v0.2.0 && git push origin main --tags
+   ```
+2. **Build it:** the [Release workflow](.github/workflows/release.yml) runs on Windows, macOS and Linux, runs the full check suite, packages installers (NSIS / DMG / AppImage) and uploads them to the release as a draft. Publish the draft when all three platforms have landed.
+3. **Deliver it:** running installs read `latest.yml` from the release, download in the background, and show progress in the sidebar (`Updating · 42%`). Once downloaded, the sidebar offers **Restart to update**; closing the app without clicking applies the update anyway (`autoInstallOnAppQuit`).
+
+`src/main/updater.ts` owns the lifecycle; `store.updater` mirrors it for the UI. Dev sessions never check (`app.isPackaged` gate).
 
 ## Disclaimer
 

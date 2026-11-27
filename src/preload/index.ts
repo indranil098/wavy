@@ -1,5 +1,6 @@
 import type { Track, QualityInfo } from '../shared/types';
 import type { AuthAccount } from '../shared/account';
+import type { UpdaterEvent } from '../main/updater';
 import electronRenderer from 'electron/renderer';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
@@ -47,5 +48,11 @@ contextBridge.exposeInMainWorld('wavy', {
   onQuality: (cb: (info: { videoId: string; quality: QualityInfo; rerouted?: boolean }) => void) => {
     ipcRenderer.on('wavy:quality', (_e, info) => cb(info));
   },
-  window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action)
+  window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action),
+  appVersion: () => ipcRenderer.invoke('wavy:app:version'),
+  updaterCheck: () => ipcRenderer.invoke('wavy:updater:check') as Promise<unknown>,
+  updaterInstall: () => ipcRenderer.send('wavy:updater:install'),
+  onUpdater: (cb: (info: UpdaterEvent) => void) => {
+    ipcRenderer.on('wavy:updater', (_e, info: UpdaterEvent) => cb(info));
+  }
 });

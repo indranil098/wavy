@@ -1,5 +1,6 @@
 import type { Track, StreamInfo, LyricLine } from './types';
 import type { AuthAccount } from './account';
+import type { UpdaterEvent } from '../main/updater';
 
 interface SearchItemShape {
   id: string;
@@ -130,6 +131,10 @@ declare global {
       }): Promise<unknown>;
       imgdata(url: string): Promise<string>;
       onQuality(cb: (info: { videoId: string; quality: StreamInfo['quality']; rerouted?: boolean }) => void): void;
+      appVersion(): Promise<string>;
+      updaterCheck(): Promise<{ skipped: boolean }>;
+      updaterInstall(): void;
+      onUpdater(cb: (info: UpdaterEvent) => void): void;
       window(action: 'minimize' | 'maximize' | 'close'): void;
     };
   }

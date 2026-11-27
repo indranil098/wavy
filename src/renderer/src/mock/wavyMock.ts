@@ -167,6 +167,14 @@ export function installMockWavy(): void {
     },
     onAuthChanged() {},
     onQuality() {},
+    async appVersion() {
+      return '0.0.0';
+    },
+    async updaterCheck() {
+      return { skipped: true };
+    },
+    updaterInstall() {},
+    onUpdater() {},
     async analyze() {
       return null;
     },
