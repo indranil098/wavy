@@ -1081,6 +1081,12 @@ void (async () => {
   // autoDownload is on in main, so 'available' is transient — the download
   // starts immediately and the sidebar just reports it.
   window.wavy.onUpdater?.((info) => {
+    // "up to date" (or a check that found nothing) parks the surface back at
+    // idle — otherwise the last status would stick for the rest of the session
+    if (info.type === 'idle') {
+      useStore.setState({ updater: { status: 'idle' } });
+      return;
+    }
     const status =
       info.type === 'checking'
         ? 'checking'
