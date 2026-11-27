@@ -15,6 +15,7 @@ import {
 import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, resetFeedSession, searchEverything } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
+import { logError } from './log';
 import type { Track } from '../shared/types';
 import type { FeedSection } from '../shared/feed';
 
@@ -111,25 +112,36 @@ export function registerIpc() {
   let feedCache: { key: string; sections: FeedSection[]; ts: number } | null = null;
   const FEED_TTL = 5 * 60 * 1000;
 
+  /** One crawl, with the failure written down — the renderer only ever shows
+   *  a generic banner, so without this a broken feed leaves nothing to debug. */
+  async function loadFeed(): Promise<FeedSection[]> {
+    resetFeedSession();
+    try {
+      const page = await fetchHomePage();
+      return page.shelves;
+    } catch (err) {
+      logError('home-feed', err);
+      throw err;
+    }
+  }
+
   async function fetchFeedCached(): Promise<FeedSection[]> {
     const key = isSignedIn() ? 'authed' : 'anon';
     if (feedCache && feedCache.key === key && Date.now() - feedCache.ts < FEED_TTL) {
       return feedCache.sections;
     }
-    resetFeedSession();
-    const page = await fetchHomePage();
-    feedCache = { key, sections: page.shelves, ts: Date.now() };
-    return page.shelves;
+    const sections = await loadFeed();
+    feedCache = { key, sections, ts: Date.now() };
+    return sections;
   }
 
   ipcMain.handle('wavy:homefeed', () => fetchFeedCached());
   ipcMain.handle('wavy:homefeed:more', () => fetchHomeMore());
   ipcMain.handle('wavy:homefeed:refresh', async () => {
     feedCache = null;
-    resetFeedSession();
-    const page = await fetchHomePage();
-    feedCache = { key: isSignedIn() ? 'authed' : 'anon', sections: page.shelves, ts: Date.now() };
-    return page.shelves;
+    const sections = await loadFeed();
+    feedCache = { key: isSignedIn() ? 'authed' : 'anon', sections, ts: Date.now() };
+    return sections;
   });
   ipcMain.handle('wavy:suggestions', (_e, q: string) => getSearchSuggestions(String(q ?? '')));
   ipcMain.handle('wavy:playlist', (_e, playlistId: string) => getPlaylistTracks(String(playlistId ?? '')));
