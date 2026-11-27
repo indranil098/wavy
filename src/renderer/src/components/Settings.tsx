@@ -22,6 +22,8 @@ export function Settings() {
   const setMotionSpeed = useStore((s) => s.setMotionSpeed);
   const blurEffects = useStore((s) => s.blurEffects);
   const setBlurEffects = useStore((s) => s.setBlurEffects);
+  // the real version, so the About line never goes stale again
+  const appVersion = useStore((s) => s.appVersion);
   const transitionMode = useStore((s) => s.transitionMode);
   const setTransitionMode = useStore((s) => s.setTransitionMode);
   const crossfadeSec = useStore((s) => s.crossfadeSec);
@@ -295,8 +297,8 @@ export function Settings() {
         <h2 className="section-title">About</h2>
         <div className="settings-about">
           <small>
-            Wavy 0.1.0 — an independent YouTube Music client. Streams and metadata come from YouTube
-            Music; lyrics from the community sources above. All playback stays local.
+            Wavy {appVersion} — an independent YouTube Music client. Streams and metadata come from
+            YouTube Music; lyrics from the community sources above. All playback stays local.
           </small>
         </div>
       </section>

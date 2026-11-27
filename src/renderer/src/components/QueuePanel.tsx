@@ -1,4 +1,7 @@
+import { Reorder, useDragControls } from 'framer-motion';
+import { GripVertical } from 'lucide-react';
 import { useStore } from '../store';
+import type { QueueTrack } from '../queue/userQueue';
 import { trackThumb } from '../../../shared/thumbs';
 import { Artwork } from './Artwork';
 import { Icon } from './Icons';
@@ -6,7 +9,7 @@ import { anchorFromEvent, openTrackMenu } from './ContextMenu';
 
 /**
  * Up next, drawn for both homes: the popover over the mini player and the
- * sheet over the full player. Rows are one height, the artwork one size, and
+ * column inside the full player. Rows are one height, the artwork one size, and
  * everything that can move (hover, remove) moves inside the row, so the list
  * never reflows under the pointer.
  */
@@ -16,11 +19,13 @@ export function QueuePanel({ onClose, className = '' }: { onClose: () => void; c
   const source = useStore((s) => s.queueSource);
   const playFromQueue = useStore((s) => s.playFromQueue);
   const removeFromQueue = useStore((s) => s.removeFromQueue);
+  const reorder = useStore((s) => s.reorderUpNext);
   const clearUpNext = useStore((s) => s.clearUpNext);
   const autoplay = useStore((s) => s.autoplay);
   const setAutoplay = useStore((s) => s.setAutoplay);
   const current = queue[index];
   const upcoming = queue.slice(index + 1);
+  const next = (i: number) => removeFromQueue(i + index + 1);
 
   return (
     <div className={'queue-panel ' + className} onClick={(e) => e.stopPropagation()}>
@@ -59,48 +64,30 @@ export function QueuePanel({ onClose, className = '' }: { onClose: () => void; c
         </div>
 
         {upcoming.length > 0 ? (
-          <ul className="queue-list">
-            {upcoming.map((t, k) => {
-              const i = index + 1 + k;
-              return (
-                <li
-                  key={t.videoId + '-' + i}
-                  className="queue-row"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={'Play ' + t.title}
-                  onClick={() => playFromQueue(i)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openTrackMenu(t, anchorFromEvent(e), { queueIndex: i });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.code === 'Space') {
-                      e.preventDefault();
-                      playFromQueue(i);
-                    }
-                  }}
-                >
-                  <Artwork displayWidth={44} className="queue-thumb" src={trackThumb(t)} />
-                  <div className="queue-meta">
-                    <span className="queue-song">{t.title}</span>
-                    <span className="queue-artist">{t.author}</span>
-                  </div>
-                  <button
-                    className="queue-remove"
-                    aria-label={'Remove ' + t.title}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeFromQueue(i);
-                    }}
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <Reorder.Group
+            as="ul"
+            axis="y"
+            className="queue-list"
+            values={upcoming}
+            /* layoutScroll keeps the dragged row's coordinates correct inside
+               .queue-scroll; without it every move is measured against the
+               viewport and the row snaps back after one slot */
+            layoutScroll
+            onReorder={(list) => reorder(list as QueueTrack[])}
+          >
+            {upcoming.map((t, k) => (
+              <UpNextRow
+                /* keyed by identity, never by position: an index in the key
+                   remounts every row the moment the order changes, which kills
+                   the drag after a single slot */
+                key={t.entryId ?? t.videoId}
+                track={t}
+                index={index + 1 + k}
+                onPlay={() => playFromQueue(index + 1 + k)}
+                onRemove={() => next(k)}
+              />
+            ))}
+          </Reorder.Group>
         ) : (
           <div className="queue-empty">
             <Icon name="library" size={22} />
@@ -127,5 +114,82 @@ export function QueuePanel({ onClose, className = '' }: { onClose: () => void; c
         </button>
       </footer>
     </div>
+  );
+}
+
+/**
+ * One up-next row. Dragging is armed only from the grip, so a click still
+ * plays the track and a right-click still opens its menu — a drag that starts
+ * anywhere would swallow both.
+ */
+function UpNextRow({
+  track,
+  index,
+  onPlay,
+  onRemove
+}: {
+  track: QueueTrack;
+  index: number;
+  onPlay: () => void;
+  onRemove: () => void;
+}) {
+  const controls = useDragControls();
+
+  return (
+    <Reorder.Item
+      as="li"
+      value={track}
+      className="queue-row"
+      dragListener={false}
+      dragControls={controls}
+      whileDrag={{ scale: 1.02, zIndex: 2 }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openTrackMenu(track, anchorFromEvent(e), { queueIndex: index });
+      }}
+    >
+      <button
+        type="button"
+        className="queue-grip"
+        aria-label={'Reorder ' + track.title}
+        title="Drag to reorder"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          controls.start(e);
+        }}
+      >
+        <GripVertical size={15} />
+      </button>
+      <div
+        className="queue-row-main"
+        role="button"
+        tabIndex={0}
+        aria-label={'Play ' + track.title}
+        onClick={onPlay}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.code === 'Space') {
+            e.preventDefault();
+            onPlay();
+          }
+        }}
+      >
+        <Artwork displayWidth={44} className="queue-thumb" src={trackThumb(track)} />
+        <div className="queue-meta">
+          <span className="queue-song">{track.title}</span>
+          <span className="queue-artist">{track.author}</span>
+        </div>
+      </div>
+      <button
+        className="queue-remove"
+        aria-label={'Remove ' + track.title}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
+      >
+        <Icon name="close" size={13} />
+      </button>
+    </Reorder.Item>
   );
 }

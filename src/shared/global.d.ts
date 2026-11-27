@@ -114,6 +114,13 @@ declare global {
       homefeedRefresh(): Promise<Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>>;
       playlist(id: string): Promise<Track[]>;
       collection(id: string): Promise<CollectionPageShape>;
+      /** playlists saved in the signed-in YouTube Music library; [] when signed out */
+      accountPlaylists(): Promise<Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; title: string; subtitle: string; thumb?: string }>>;
+      /** the account's Liked Music; null when signed out or the read failed */
+      accountLiked(): Promise<Track[] | null>;
+      /** write a like to the account; resolves false when it could not be written */
+      accountLike(videoId: string, liked: boolean): Promise<boolean>;
+      accountPlaylistAdd(playlistId: string, videoId: string): Promise<boolean>;
       suggestions(q: string): Promise<string[]>;
       libraryGet(): Promise<{
         recents: Track[];
@@ -136,6 +143,10 @@ declare global {
       updaterInstall(): void;
       onUpdater(cb: (info: UpdaterEvent) => void): void;
       window(action: 'minimize' | 'maximize' | 'close'): void;
+      /** Windows taskbar thumbnail buttons: previous / play-pause / next */
+      onMediaAction(cb: (action: 'prev' | 'toggle' | 'next') => void): () => void;
+      /** report play state so the middle taskbar button shows the right glyph */
+      reportMediaState(playing: boolean): void;
     };
   }
 }

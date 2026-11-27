@@ -1,13 +1,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion, useAnimationFrame, useMotionValue, useReducedMotion } from 'framer-motion';
+import * as SliderPrimitive from '@radix-ui/react-slider';
+import {
+  ChevronDown,
+  Heart,
+  ListMusic,
+  Mic2,
+  Minus,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Square,
+  X
+} from 'lucide-react';
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
 import { paletteThumb, trackThumb, upscaleThumb } from '../../../shared/thumbs';
-import { Icon } from './Icons';
 import { QueuePanel } from './QueuePanel';
 import { TrackMenu } from './TrackMenu';
 import { anchorFromEvent, openTrackMenu } from './ContextMenu';
+
+/** The house spring: every motion in the player shares these numbers. */
+const SPRING = { type: 'spring', stiffness: 300, damping: 20 } as const;
 
 function fmtTime(sec: number): string {
   if (!Number.isFinite(sec)) return '0:00';
@@ -154,16 +173,7 @@ async function extractPalette(src: string | undefined, videoId?: string): Promis
 }
 
 /** Artwork with a fallback chain — yt3 thumb → i.ytimg variants. */
-function SmartArt({
-  track,
-  className,
-  layoutId
-}: {
-  track: Track;
-  className: string;
-  /** framer shared-element id — the mini pill's art morphs into the full player's */
-  layoutId?: string;
-}) {
+function SmartArt({ track, className }: { track: Track; className: string }) {
   const srcs = useMemo(
     () =>
       [
@@ -177,8 +187,7 @@ function SmartArt({
   const [idx, setIdx] = useState(0);
   useEffect(() => setIdx(0), [srcs]);
   return (
-    <motion.img
-      layoutId={layoutId}
+    <img
       className={className}
       src={srcs[Math.min(idx, srcs.length - 1)]}
       onError={() => setIdx((v) => v + 1)}
@@ -188,31 +197,12 @@ function SmartArt({
   );
 }
 
-/**
- * Apple-Music-style backdrop: four copies of the artwork at 112/82/54/34% of
- * the viewport, each spinning or orbiting at its own rate, then blurred and
- * oversaturated into a drifting field of the cover's own colours. Apple's web
- * player layers 125/80/50/25% copies and twists each in a shader; rotation
- * plus a long blur stands in for the twist at a fraction of the cost.
- */
-function ArtGradient({ track, active }: { track: Track; active: boolean }) {
-  const art = useMemo(() => trackThumb(track), [track.videoId, track.thumb]);
-  return (
-    <div
-      className={`player-gradient ${active ? '' : 'is-idle'}`}
-      style={{ '--art': `url("${art}")` } as React.CSSProperties}
-    >
-      <i className="g1" />
-      <i className="g2" />
-      <i className="g3" />
-      <i className="g4" />
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ lyrics */
 
-const LINE_STEP = 56; // px per lyric line (line-height + gap)
+// must match `.np-lyrics .lyrics-line` height in player.css — the scroll
+// anchor is computed from it, so a mismatch drifts a little further off-centre
+// with every line
+const LINE_STEP = 64;
 
 function LyricsSourcePicker() {
   const providers = useStore((s) => s.providers);
@@ -226,8 +216,12 @@ function LyricsSourcePicker() {
 
   return (
     <label className="lyrics-src">
-      <span>Lyrics</span>
-      <select value={provider} onChange={(e) => setProvider(e.target.value)} title="Lyrics provider">
+      <select
+        value={provider}
+        aria-label="Lyrics source"
+        title="Lyrics source"
+        onChange={(e) => setProvider(e.target.value)}
+      >
         <option value="auto">Auto (all sources)</option>
         {providers.map((p) => (
           <option key={p.id} value={p.id}>
@@ -369,6 +363,278 @@ function Lyrics() {
   );
 }
 
+/* -------------------------------------------------------------- micro UI */
+
+const BURST = Array.from({ length: 10 }, (_, i) => {
+  const angle = (Math.PI * 2 * i) / 10 - Math.PI / 2;
+  const radius = 24 + (i % 3) * 6;
+  return {
+    x: Math.cos(angle) * radius,
+    y: Math.sin(angle) * radius,
+    duration: 0.38 + (i % 4) * 0.05,
+    size: i % 3 === 0 ? 3 : 2
+  };
+});
+
+function LikeButton({ liked, onToggle }: { liked: boolean; onToggle: () => void }) {
+  const reduce = useReducedMotion();
+  const [burst, setBurst] = useState(0);
+
+  useEffect(() => {
+    if (!burst) return;
+    const timer = setTimeout(() => setBurst(0), 760);
+    return () => clearTimeout(timer);
+  }, [burst]);
+
+  return (
+    <motion.button
+      type="button"
+      className={`np-like${liked ? ' is-liked' : ''}`}
+      aria-label={liked ? 'Remove from liked songs' : 'Add to liked songs'}
+      aria-pressed={liked}
+      title={liked ? 'Remove from liked songs' : 'Add to liked songs'}
+      onClick={() => {
+        onToggle();
+        if (!liked && !reduce) setBurst((b) => b + 1);
+      }}
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.86 }}
+      transition={SPRING}
+    >
+      <motion.span
+        className="inline-flex"
+        animate={liked ? (reduce ? { scale: 1 } : { scale: [1, 1.28, 0.94, 1] }) : { scale: 1 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.42, times: [0, 0.28, 0.62, 1] }}
+      >
+        <Heart size={19} strokeWidth={1.9} fill={liked ? 'currentColor' : 'none'} />
+      </motion.span>
+      <AnimatePresence>
+        {burst > 0 && (
+          <motion.span
+            key={burst}
+            className="pointer-events-none absolute inset-0"
+            aria-hidden="true"
+            initial={{ opacity: 1 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <motion.span
+              className="np-like-ring"
+              initial={{ scale: 0.6, opacity: 0.75 }}
+              animate={{ scale: 1.9, opacity: 0 }}
+              transition={{ duration: 0.55, ease: 'easeOut' }}
+            />
+            {BURST.map((p, i) => (
+              <motion.i
+                key={i}
+                className="np-burst-particle"
+                style={{ width: p.size, height: p.size }}
+                initial={{ x: 0, y: 0, opacity: 0.95, scale: 1 }}
+                animate={{ x: p.x, y: p.y, opacity: 0, scale: 0.4 }}
+                transition={{ duration: p.duration, ease: [0.16, 1, 0.3, 1] }}
+              />
+            ))}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </motion.button>
+  );
+}
+
+function NpButton({
+  label,
+  onClick,
+  active,
+  className = '',
+  children
+}: {
+  label: string;
+  onClick?: () => void;
+  active?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <motion.button
+      type="button"
+      className={`np-icon-btn ${className}${active ? ' is-on' : ''}`}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      onClick={onClick}
+      whileHover={{ scale: 1.1 }}
+      whileTap={{ scale: 0.9 }}
+      transition={SPRING}
+    >
+      {children}
+    </motion.button>
+  );
+}
+
+/* ------------------------------------------------------------------ pieces */
+
+/**
+ * The record. Rotation is driven from the audio clock's own rAF rather than a
+ * CSS animation so it can freeze exactly where it is when playback pauses —
+ * and never starts at all for reduced-motion listeners.
+ */
+function Vinyl({ track, spinning }: { track: Track; spinning: boolean }) {
+  const reduce = useReducedMotion();
+  const rotate = useMotionValue(0);
+  const DEGREES_PER_SECOND = 9; // 40 seconds per revolution
+
+  useAnimationFrame((_, delta) => {
+    if (!spinning || reduce) return;
+    const step = (Math.min(delta, 64) / 1000) * DEGREES_PER_SECOND;
+    rotate.set((rotate.get() + step) % 360);
+  });
+
+  return (
+    <div className="np-disc-wrap" onContextMenu={(e) => e.preventDefault()}>
+      <motion.div className="np-disc" style={{ rotate }}>
+        <SmartArt track={track} className="np-disc-art" />
+        <div className="np-disc-grooves" />
+        <div className="np-disc-ring" />
+        <div className="np-disc-hole" />
+      </motion.div>
+      <div className="np-disc-sheen" />
+    </div>
+  );
+}
+
+/**
+ * The scrubbing slider itself, without the labels — shared by the full player's
+ * SeekBar and the mini pill so a drag behaves identically in both. A drag holds
+ * a local draft and only commits on release; keyboard steps commit live.
+ */
+function SliderCore({
+  time,
+  duration,
+  onSeek,
+  className = ''
+}: {
+  time: number;
+  duration: number;
+  onSeek: (seconds: number) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const draggingRef = useRef(false);
+  const max = Math.max(duration, 0.001);
+  const value = Math.min(Math.max(draft ?? time, 0), max);
+
+  return (
+    <SliderPrimitive.Root
+      className={`np-seek${dragging ? ' is-dragging' : ''}${className ? ' ' + className : ''}`}
+      value={[value]}
+      min={0}
+      max={max}
+      step={0.1}
+      disabled={duration <= 0}
+      onPointerDownCapture={() => {
+        draggingRef.current = true;
+        setDragging(true);
+      }}
+      onValueChange={([v]) => {
+        setDraft(v);
+        // keyboard steps arrive without a pointer, so commit them live
+        if (!draggingRef.current) onSeek(v);
+      }}
+      onValueCommit={([v]) => {
+        draggingRef.current = false;
+        setDragging(false);
+        setDraft(null);
+        onSeek(v);
+      }}
+    >
+      <SliderPrimitive.Track className="np-seek-track">
+        <SliderPrimitive.Range className="np-seek-range" />
+      </SliderPrimitive.Track>
+      <SliderPrimitive.Thumb asChild aria-label="Seek">
+        <motion.span
+          className="np-seek-thumb"
+          animate={{ scale: dragging ? 1.2 : 1 }}
+          transition={SPRING}
+        />
+      </SliderPrimitive.Thumb>
+    </SliderPrimitive.Root>
+  );
+}
+
+function SeekBar({
+  time,
+  duration,
+  loading,
+  qualityLabel,
+  onSeek
+}: {
+  time: number;
+  duration: number;
+  loading: boolean;
+  qualityLabel: string;
+  onSeek: (seconds: number) => void;
+}) {
+  return (
+    <div className="np-seek-block">
+      <SliderCore time={time} duration={duration} onSeek={onSeek} />
+      <div className="np-seek-times flex items-center gap-3">
+        <span className="np-time">{fmtTime(time)}</span>
+        <span className="np-quality">{loading ? 'Buffering' : qualityLabel}</span>
+        <span className="np-time">-{fmtTime(Math.max(0, duration - time))}</span>
+      </div>
+    </div>
+  );
+}
+
+const WAVE = [0.55, 0.85, 1, 0.68];
+
+function VolumeControl({ volume, onVolume }: { volume: number; onVolume: (v: number) => void }) {
+  const lastAudible = useRef(volume > 0.01 ? volume : 0.8);
+  useEffect(() => {
+    if (volume > 0.01) lastAudible.current = volume;
+  }, [volume]);
+
+  const muted = volume <= 0.001;
+
+  return (
+    <div className="np-volume flex min-w-0 flex-1 items-center gap-3">
+      <button
+        type="button"
+        className="np-vol-btn"
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        title={muted ? 'Unmute' : 'Mute'}
+        onClick={() => onVolume(muted ? Math.max(0.25, lastAudible.current) : 0)}
+      >
+        <span className="np-wave" aria-hidden="true">
+          {WAVE.map((height, i) => (
+            <motion.i
+              key={i}
+              animate={{ scaleY: muted ? 0.12 : Math.min(1, 0.16 + volume * height) }}
+              transition={SPRING}
+            />
+          ))}
+        </span>
+      </button>
+      <SliderPrimitive.Root
+        className="np-seek np-vol-slider"
+        value={[volume]}
+        min={0}
+        max={1}
+        step={0.01}
+        onValueChange={([v]) => onVolume(v)}
+      >
+        <SliderPrimitive.Track className="np-seek-track">
+          <SliderPrimitive.Range className="np-seek-range" />
+        </SliderPrimitive.Track>
+        <SliderPrimitive.Thumb asChild aria-label="Volume">
+          <motion.span className="np-seek-thumb" transition={SPRING} />
+        </SliderPrimitive.Thumb>
+      </SliderPrimitive.Root>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ player */
 
 export function Player() {
@@ -383,8 +649,9 @@ export function Player() {
   const shuffle = useStore((s) => s.shuffle);
   const repeat = useStore((s) => s.repeat);
   const liked = useStore((s) => (track ? !!s.likes[track.videoId] : false));
-  // subscribed (not getState) so the two-column split appears the moment lyrics land
+  // subscribed (not getState) so the lyrics column appears the moment lyrics land
   const hasLyrics = useStore((s) => s.lyricsState === 'ready' && s.lyrics.length > 0);
+  const reduce = useReducedMotion();
   const toggle = useStore((s) => s.toggle);
   const next = useStore((s) => s.next);
   const prev = useStore((s) => s.prev);
@@ -409,13 +676,13 @@ export function Player() {
 
   const toggleLyrics = () => {
     setLyricsOpen((open) => {
-      const next = !open;
+      const nextState = !open;
       try {
-        localStorage.setItem('wavy-lyrics-open', next ? '1' : '0');
+        localStorage.setItem('wavy-lyrics-open', nextState ? '1' : '0');
       } catch {
         // a broken localStorage must not take the player down with it
       }
-      return next;
+      return nextState;
     });
   };
 
@@ -552,6 +819,23 @@ export function Player() {
     navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
   }, [playing]);
 
+  // Windows taskbar thumbnail buttons. The click arrives here and runs the same
+  // store action the in-app transport uses, so the two can never disagree.
+  useEffect(() => {
+    const off = window.wavy.onMediaAction?.((action) => {
+      const s = useStore.getState();
+      if (action === 'prev') s.prev();
+      else if (action === 'next') s.next();
+      else s.toggle();
+    });
+    return off;
+  }, []);
+
+  // keep the middle button's glyph in step with the real state
+  useEffect(() => {
+    window.wavy.reportMediaState?.(playing);
+  }, [playing]);
+
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (!Number.isFinite(duration) || duration <= 0) return;
@@ -569,7 +853,6 @@ export function Player() {
   if (!track) return null;
 
   const dur = duration || track.duration || 0;
-  const fill = dur ? Math.min(100, (time / dur) * 100) : 0;
 
   const openCurrentMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -578,71 +861,98 @@ export function Player() {
   };
 
   const qualityLabel = !quality
-    ? '—'
+    ? ''
     : quality.kind === 'lossless'
-      ? `FLAC · lossless`
+      ? 'FLAC · lossless'
       : `${quality.codec} · ${quality.bitrate ? `${quality.bitrate} kbps` : `${(quality.sampleRate / 1000).toFixed(1)} kHz`}`;
+
+  const lyricsVisible = hasLyrics && lyricsOpen;
+  // one rail, two panes: opening the queue takes the lyrics' place and vice
+  // versa, so they dissolve into each other instead of stacking up
+  const railMode: 'lyrics' | 'queue' | null = expanded
+    ? fullQueueOpen
+      ? 'queue'
+      : lyricsVisible
+        ? 'lyrics'
+        : null
+    : null;
 
   return (
     <div
-      className={`player ${expanded ? 'is-full' : 'is-mini'} ${hasLyrics && lyricsOpen ? 'has-lyrics' : ''}`}
+      className={`player ${expanded ? 'is-full' : 'is-mini'}`}
       onClick={
         !expanded
           ? (e) => {
               // the pill opens on its background, art, or title — never when
               // the click belonged to one of its controls (or the menu that
-              // those controls can spawn above it)
+              // those controls can spawn above it), nor on the seek slider,
+              // where a drag would otherwise open the full player mid-scrub
               const target = e.target instanceof Element ? e.target : null;
-              if (target?.closest('button, input, .track-menu, .queue-anchor')) return;
+              if (target?.closest('button, input, .np-seek, .track-menu, .queue-anchor')) return;
               setExpanded(true);
             }
           : undefined
       }
     >
-      {/* mini presentation — the pill bar; its artwork is the shared element */}
+      {/* mini presentation — a compact glass pill that grows into the room */}
       <motion.div
         className="player-mini"
         onContextMenu={openCurrentMenu}
+        aria-hidden={expanded}
+        inert={expanded ? true : undefined}
         animate={{ opacity: expanded ? 0 : 1, y: expanded ? 14 : 0, scale: expanded ? 0.94 : 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 260, mass: 0.9 }}
+        transition={SPRING}
       >
-        {!expanded && <SmartArt track={track} className="player-mini-art" layoutId="wavy-art" />}
-        <div className="player-mini-meta">
-          <span className="player-mini-title">{track.title}</span>
-          <span className="player-mini-author">{track.author}</span>
+        <div className="player-mini-top">
+          {!expanded && (
+            <SmartArt track={track} className={`player-mini-art${playing ? ' is-spinning' : ''}`} />
+          )}
+          <div className="player-mini-meta">
+            <span className="player-mini-title">{track.title}</span>
+            <span className="player-mini-author">{track.author}</span>
+          </div>
+          <NpButton label="Previous" onClick={prev}>
+            <SkipBack size={17} fill="currentColor" />
+          </NpButton>
+          <NpButton label={playing ? 'Pause' : 'Play'} onClick={toggle}>
+            {playing ? (
+              <Pause size={18} fill="currentColor" />
+            ) : (
+              <Play size={18} fill="currentColor" />
+            )}
+          </NpButton>
+          <NpButton label="Next" onClick={next}>
+            <SkipForward size={17} fill="currentColor" />
+          </NpButton>
+          <NpButton
+            label="Queue"
+            active={miniQueueOpen}
+            className="player-queue-btn"
+            onClick={() => setMiniQueueOpen((v) => !v)}
+          >
+            <ListMusic size={17} />
+          </NpButton>
+          <TrackMenu
+            track={track}
+            label="More options for this song"
+            buttonClassName="np-menu-btn player-more-btn"
+          />
         </div>
-        <button
-          className="ctl"
-          aria-label={playing ? 'Pause' : 'Play'}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggle();
-          }}
-        >
-          <Icon name={playing ? 'pause' : 'play'} size={20} />
-        </button>
-        <button
-          className="ctl ctl-dim"
-          aria-label="Next"
-          onClick={(e) => {
-            e.stopPropagation();
-            next();
-          }}
-        >
-          <Icon name="next" size={18} />
-        </button>
-        <button
-          className="ctl ctl-dim player-queue-btn"
-          aria-label="Queue"
-          aria-expanded={miniQueueOpen}
-          onClick={(e) => {
-            e.stopPropagation();
-            setMiniQueueOpen((v) => !v);
-          }}
-        >
-          <Icon name="queue" size={17} />
-        </button>
-        <TrackMenu track={track} label="More options for this song" buttonClassName="player-more-btn" />
+
+        {/* the bar is the only transport on non-player pages, so it carries the
+            real timing readout rather than a decorative fill */}
+        <div className="player-mini-bottom">
+          <span className="player-mini-time">{fmtTime(time)}</span>
+          <SliderCore
+            time={time}
+            duration={dur}
+            onSeek={seek}
+            className="np-seek-mini"
+          />
+          <span className="player-mini-time is-right">
+            -{fmtTime(Math.max(0, dur - time))}
+          </span>
+        </div>
         <AnimatePresence>
           {miniQueueOpen && (
             <motion.div
@@ -658,228 +968,281 @@ export function Player() {
         </AnimatePresence>
       </motion.div>
 
-      {/* full presentation — Mochy "the bar IS the player": the pill's artwork
-          morphs into the hero art via the shared layoutId */}
+      {/* full presentation — the record room */}
       <motion.div
         className="player-full"
-        animate={{ opacity: expanded ? 1 : 0, scale: expanded ? 1 : 1.02 }}
+        aria-hidden={!expanded}
+        animate={{ opacity: expanded ? 1 : 0 }}
         initial={false}
-        transition={{ type: 'spring', damping: 22, stiffness: 240, mass: 0.9 }}
+        transition={{ duration: 0.3, ease: 'easeOut' }}
       >
-        {/* the artwork gradient fades in only after the morph settles — four
-            90px blurs painting mid-spring is the lag */}
-        <div className="player-backdrop" aria-hidden="true">
-          <motion.div
-            className="player-gradient-wrap"
-            initial={false}
-            animate={{ opacity: expanded ? 1 : 0 }}
-            transition={{ delay: expanded ? 0.28 : 0, duration: 0.55, ease: 'easeOut' }}
-          >
-            <AnimatePresence initial={false}>
-              <motion.div
-                key={track.videoId}
-                className="player-gradient-fade"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.9, ease: 'easeInOut' }}
-              >
-                <ArtGradient track={track} active={expanded} />
-              </motion.div>
-            </AnimatePresence>
-          </motion.div>
-          <div className="player-flat" style={{ background: pal.c1 }} />
-          <div className="player-scrim" />
+        <div className="np-bg" aria-hidden="true">
+          <div className="np-flat" style={{ background: pal.c1 }} />
+          <AnimatePresence initial={false}>
+            <motion.div
+              key={track.videoId}
+              className="np-bg-layer"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.8, ease: 'easeInOut' }}
+            >
+              <SmartArt track={track} className="np-bg-art" />
+            </motion.div>
+          </AnimatePresence>
+          <div className="np-bg-tint" />
+          <div className="np-bg-veil" />
+          <div className="np-noise" />
         </div>
 
-        {/* top bar */}
-        <header className="player-topbar">
-          <button className="player-close" aria-label="Close player" onClick={() => setExpanded(false)}>
-            <Icon name="close" size={18} />
+        <header className="np-chrome">
+          <button
+            type="button"
+            className="np-chrome-btn"
+            aria-label="Close player"
+            title="Close player (Esc)"
+            onClick={() => setExpanded(false)}
+          >
+            <ChevronDown size={18} strokeWidth={2.2} />
           </button>
-          <div className="player-nowplaying">
-            <span className="np-eyebrow">Now playing</span>
-            <span className="np-album">{track.album ?? track.author}</span>
-          </div>
-          <div className="player-topbar-actions">
-            {hasLyrics && (
-              <button
-                className={`ctl ctl-dim player-topbar-btn ${lyricsOpen ? 'is-accent' : ''}`}
-                aria-label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
-                aria-pressed={lyricsOpen}
-                title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
-                onClick={toggleLyrics}
-              >
-                <Icon name="lyrics" size={19} />
-              </button>
-            )}
+          <span className="np-brand">WAVY</span>
+          <div className="np-win-controls">
             <button
-              className="player-queue-full ctl ctl-dim player-topbar-btn"
-              aria-label="Queue"
-              aria-expanded={fullQueueOpen}
-              title="Queue"
-              onClick={() => setFullQueueOpen((v) => !v)}
+              type="button"
+              className="win-btn"
+              aria-label="Minimize"
+              title="Minimize"
+              onClick={() => window.wavy.window('minimize')}
             >
-              <Icon name="queue" size={19} />
+              <Minus size={14} />
             </button>
-            <TrackMenu track={track} label="More options for this song" buttonClassName="player-more-btn player-topbar-more" />
+            <button
+              type="button"
+              className="win-btn"
+              aria-label="Maximize"
+              title="Maximize"
+              onClick={() => window.wavy.window('maximize')}
+            >
+              <Square size={11} />
+            </button>
+            <button
+              type="button"
+              className="win-btn win-btn-close"
+              aria-label="Close window"
+              title="Close window"
+              onClick={() => window.wavy.window('close')}
+            >
+              <X size={15} />
+            </button>
           </div>
         </header>
 
-        {/* body */}
-        <div className="player-body">
-          <div className="player-left">
-            {expanded && <SmartArt track={track} className="player-art" layoutId="wavy-art" />}
-            <div className="player-meta">
-              <div className="player-meta-text" onContextMenu={openCurrentMenu}>
-                <span className="player-title">{track.title}</span>
-                <span className="player-author">
-                  {track.authorId ? (
-                    <button
-                      type="button"
-                      className="row-link"
-                      title={`Open ${track.author}`}
-                      onClick={() => {
-                        setExpanded(false);
-                        openCollection({
-                          id: track.authorId!,
-                          kind: 'artist',
-                          title: track.author,
-                          subtitle: 'Artist'
-                        });
-                      }}
-                    >
-                      {track.author}
-                    </button>
-                  ) : (
-                    track.author
-                  )}
-                  {track.album && track.albumId && (
-                    <>
-                      <span className="row-dot"> · </span>
-                      <button
-                        type="button"
-                        className="row-link"
-                        title={`Open ${track.album}`}
-                        onClick={() => {
-                          setExpanded(false);
-                          openCollection({
-                            id: track.albumId!,
-                            kind: 'album',
-                            title: track.album!,
-                            subtitle: 'Album'
-                          });
-                        }}
+        <div className="np-stage">
+          <motion.section
+            className={`np-card${railMode ? ' has-lyrics' : ''}`}
+            initial={false}
+            animate={expanded ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 26, scale: 0.975 }}
+            transition={SPRING}
+            aria-label="Now playing"
+          >
+            <div className="np-player flex min-w-0 flex-1 items-center">
+              <Vinyl track={track} spinning={expanded && playing} />
+
+              <div className="np-readout flex min-w-0 flex-1 flex-col justify-center">
+                <div className="np-meta" onContextMenu={openCurrentMenu}>
+                  <motion.div
+                    key={track.videoId}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <div className="np-title-row">
+                      <h1 className="np-title" title={track.title}>
+                        {track.title}
+                      </h1>
+                      <LikeButton liked={liked} onToggle={toggleLike} />
+                    </div>
+                    <div className="np-byline">
+                      {track.authorId ? (
+                        <button
+                          type="button"
+                          className="row-link"
+                          title={`Open ${track.author}`}
+                          onClick={() => {
+                            setExpanded(false);
+                            openCollection({
+                              id: track.authorId!,
+                              kind: 'artist',
+                              title: track.author,
+                              subtitle: 'Artist'
+                            });
+                          }}
+                        >
+                          {track.author}
+                        </button>
+                      ) : (
+                        <span>{track.author}</span>
+                      )}
+                      {track.album && (
+                        <>
+                          <span className="np-dot" aria-hidden="true" />
+                          {track.albumId ? (
+                            <button
+                              type="button"
+                              className="row-link"
+                              title={`Open ${track.album}`}
+                              onClick={() => {
+                                setExpanded(false);
+                                openCollection({
+                                  id: track.albumId!,
+                                  kind: 'album',
+                                  title: track.album!,
+                                  subtitle: 'Album'
+                                });
+                              }}
+                            >
+                              {track.album}
+                            </button>
+                          ) : (
+                            <span>{track.album}</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </motion.div>
+                </div>
+
+                <SeekBar
+                  time={time}
+                  duration={dur}
+                  loading={loading}
+                  qualityLabel={qualityLabel}
+                  onSeek={seek}
+                />
+
+                <div className="np-transport flex items-center justify-center gap-1.5">
+                  <NpButton
+                    label={shuffle ? 'Shuffle on' : 'Shuffle off'}
+                    active={shuffle}
+                    onClick={toggleShuffle}
+                  >
+                    <Shuffle size={19} />
+                  </NpButton>
+                  <NpButton label="Previous" className="np-skip" onClick={prev}>
+                    <SkipBack size={25} fill="currentColor" />
+                  </NpButton>
+                  <motion.button
+                    type="button"
+                    className="np-play"
+                    aria-label={playing ? 'Pause' : 'Play'}
+                    title={playing ? 'Pause' : 'Play'}
+                    onClick={toggle}
+                    whileHover={reduce ? undefined : { scale: 1.04 }}
+                    whileTap={reduce ? undefined : { scale: 0.94 }}
+                    transition={SPRING}
+                  >
+                    <AnimatePresence initial={false}>
+                      <motion.span
+                        key={playing ? 'pause' : 'play'}
+                        className="np-play-icon"
+                        initial={{ opacity: 0, scale: 0.72, rotate: -18 }}
+                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                        exit={{ opacity: 0, scale: 0.72, rotate: 18 }}
+                        transition={{ duration: 0.17, ease: 'easeOut' }}
                       >
-                        {track.album}
-                      </button>
-                    </>
+                        {playing ? (
+                          <Pause size={26} fill="currentColor" strokeWidth={1.5} />
+                        ) : (
+                          <Play size={26} fill="currentColor" strokeWidth={1.5} className="ml-0.5" />
+                        )}
+                      </motion.span>
+                    </AnimatePresence>
+                  </motion.button>
+                  <NpButton label="Next" className="np-skip" onClick={next}>
+                    <SkipForward size={25} fill="currentColor" />
+                  </NpButton>
+                  <NpButton
+                    label={`Repeat: ${repeat}`}
+                    active={repeat !== 'off'}
+                    onClick={cycleRepeat}
+                  >
+                    {repeat === 'one' ? <Repeat1 size={19} /> : <Repeat size={19} />}
+                  </NpButton>
+                </div>
+
+                <div className="np-bottom flex items-center gap-4">
+                  <VolumeControl volume={volume} onVolume={setVolume} />
+                  <div className="np-aux flex items-center gap-1">
+                    {hasLyrics && (
+                      <NpButton
+                        label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+                        active={lyricsOpen}
+                        onClick={toggleLyrics}
+                      >
+                        <Mic2 size={17} />
+                      </NpButton>
+                    )}
+                    <NpButton
+                      label="Queue"
+                      active={fullQueueOpen}
+                      className="player-queue-full"
+                      onClick={() => setFullQueueOpen((v) => !v)}
+                    >
+                      <ListMusic size={17} />
+                    </NpButton>
+                    <TrackMenu
+                      track={track}
+                      label="More options for this song"
+                      buttonClassName="np-menu-btn player-more-btn"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <aside
+              className={`np-rail${railMode ? ' is-open' : ''}`}
+              aria-hidden={!railMode}
+              inert={!railMode ? true : undefined}
+            >
+              <div className="np-rail-inner">
+                <AnimatePresence mode="wait" initial={false}>
+                  {railMode === 'lyrics' ? (
+                    <motion.div
+                      key="lyrics"
+                      className="np-rail-pane"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.22, ease: 'easeOut' }}
+                    >
+                      <div className="np-rail-head flex items-center gap-2.5">
+                        <h2 className="np-rail-title">Lyrics</h2>
+                        <LyricsSourcePicker />
+                        <NpButton label="Hide lyrics" className="is-small" onClick={toggleLyrics}>
+                          <X size={15} />
+                        </NpButton>
+                      </div>
+                      <Lyrics />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="queue"
+                      className="np-rail-pane is-queue"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.22, ease: 'easeOut' }}
+                    >
+                      <QueuePanel onClose={() => setFullQueueOpen(false)} className="queue-rail" />
+                    </motion.div>
                   )}
-                </span>
+                </AnimatePresence>
               </div>
-              <div className="player-meta-actions">
-                <button className={`ctl ${liked ? 'is-accent' : ''}`} aria-label="Like" onClick={toggleLike}>
-                  <Icon name="heart" size={19} />
-                </button>
-              </div>
-            </div>
-
-            <div className="player-seek">
-              <input
-                type="range"
-                min={0}
-                max={dur}
-                step={1}
-                value={time}
-                aria-label="Position"
-                style={{ '--fill': `${fill}%` } as React.CSSProperties}
-                onChange={(e) => seek(Number(e.target.value))}
-              />
-              <div className="player-seek-row">
-                <span className="fp-time">{fmtTime(time)}</span>
-                <span className="chip">{loading ? 'loading…' : qualityLabel}</span>
-                <span className="fp-time">-{fmtTime(Math.max(0, dur - time))}</span>
-              </div>
-            </div>
-
-            <div className="player-controls">
-              <button
-                className={`ctl ctl-dim ${shuffle ? 'is-accent' : ''}`}
-                aria-label="Shuffle"
-                onClick={toggleShuffle}
-              >
-                <Icon name="shuffle" size={20} />
-              </button>
-              <button className="ctl" aria-label="Previous" onClick={prev}>
-                <Icon name="prev" size={26} />
-              </button>
-              <button className="ctl ctl-main" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>
-                <Icon name={playing ? 'pause' : 'play'} size={28} />
-              </button>
-              <button className="ctl" aria-label="Next" onClick={next}>
-                <Icon name="next" size={26} />
-              </button>
-              <button
-                className={`ctl ctl-dim ${repeat !== 'off' ? 'is-accent' : ''}`}
-                aria-label={`Repeat: ${repeat}`}
-                onClick={cycleRepeat}
-              >
-                <Icon name={repeat === 'one' ? 'repeatOne' : 'repeat'} size={20} />
-              </button>
-            </div>
-
-            <div className="player-vol">
-              <Icon name="volume" size={16} />
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={volume}
-                aria-label="Volume"
-                style={{ '--vfill': `${volume * 100}%` } as React.CSSProperties}
-                onChange={(e) => setVolume(Number(e.target.value))}
-              />
-              <span className="fp-time">{Math.round(volume * 100)}%</span>
-            </div>
-          </div>
-
-          <div className="player-lyrics">
-            <LyricsSourcePicker />
-            <Lyrics />
-          </div>
+            </aside>
+          </motion.section>
         </div>
       </motion.div>
-
-      {/* the queue sheet is a sibling of the player, never a child: the player
-          animates with transforms, and a transformed ancestor becomes the
-          containing block for position: fixed — that is what clipped the
-          drawer to a strip inside the top bar. */}
-      <AnimatePresence>
-        {expanded && fullQueueOpen && (
-          <motion.div
-            key="queue-backdrop"
-            className="queue-sheet-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={() => setFullQueueOpen(false)}
-          />
-        )}
-        {expanded && fullQueueOpen && (
-          <motion.div
-            key="queue-sheet"
-            className="queue-sheet"
-            initial={{ x: '104%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '104%' }}
-            transition={{ type: 'spring', stiffness: 320, damping: 34, mass: 0.9 }}
-          >
-            <QueuePanel onClose={() => setFullQueueOpen(false)} className="queue-drawer" />
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -1,8 +1,15 @@
 import { create } from 'zustand';
 import type { Track, QualityInfo, LyricLine } from '../../shared/types';
 import { extendStation } from '../../shared/queueBuilder';
-import { appendToQueue, insertNext, jump, type QueueTrack } from './queue/userQueue';
-import type { FeedItem, FeedSection } from '../../shared/feed';
+import {
+  appendToQueue,
+  insertNext,
+  jump,
+  reorderUpNext as reorderUpNextInQueue,
+  type QueueTrack
+} from './queue/userQueue';
+import type { FeedItem, FeedSection, FeedKind } from '../../shared/feed';
+import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
 import { AutoDJ, type TransitionMode } from './audio/autodj';
 import { audio, backDeck, decks, flipFront, isFront, restoreFrontMix, resumeAudio, setUserVolume } from './audio/decks';
@@ -23,8 +30,8 @@ let feedToken = 0;
 // without a resolve, and a slow answer for the previous song must not land
 let lyricsToken = 0;
 
-// restore persisted volume
-const initialVolume = Math.min(1, Math.max(0, Number(localStorage.getItem('wavy-volume') ?? 0.8)));
+// restore persisted volume; a fresh install starts at full
+const initialVolume = Math.min(1, Math.max(0, Number(localStorage.getItem('wavy-volume') ?? 1)));
 
 // recent searches are local and tiny — restored once, then kept in sync
 function readSearchHistory(): string[] {
@@ -189,7 +196,16 @@ interface PlayerStore {
   playNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
   removeFromQueue: (i: number) => void;
+  reorderUpNext: (upNext: QueueTrack[]) => void;
   clearUpNext: () => void;
+  /** pull the account's Liked Music and make it the local liked set */
+  syncLikes: () => Promise<void>;
+  /** the signed-in user's saved playlists */
+  accountPlaylists: Array<{ id: string; kind: FeedKind; title: string; subtitle: string; thumb?: string }>;
+  playlistsState: 'idle' | 'loading' | 'ready' | 'error';
+  loadAccountPlaylists: (force?: boolean) => Promise<void>;
+  /** add one song to one of the account's playlists */
+  addToPlaylist: (playlistId: string, track: Track) => Promise<boolean>;
   playRecents: (i: number) => void;
   clearRecents: () => void;
   suggest: (q: string) => void;
@@ -494,6 +510,8 @@ export const useStore = create<PlayerStore>((set, get) => ({
   updater: { status: 'idle' },
   homeFeed: [],
   homeState: 'idle',
+  accountPlaylists: [],
+  playlistsState: 'idle',
   feedHasMore: false,
   feedLoadingMore: false,
   feedMoreError: false,
@@ -542,9 +560,57 @@ export const useStore = create<PlayerStore>((set, get) => ({
       return { queue, index };
     }),
 
+  reorderUpNext: (upNext) =>
+    set((s) => {
+      const queue = reorderUpNextInQueue(s.queue, s.index, upNext);
+      // the hand-queued tracks just became the new order, so the persisted
+      // session has to follow or a reload restores the old one
+      queueMicrotask(() => persistLibrary({ session: { queue, index: s.index } }));
+      return { queue };
+    }),
+
   // like YouTube's Clear queue: everything ahead goes, and the station refills
   // from the playing track when the next song loads
   clearUpNext: () => set((s) => ({ queue: s.queue.slice(0, s.index + 1), radioEmpty: false })),
+
+  /**
+   * Pull the account's Liked Music and make it the local liked set. YouTube is
+   * the source of truth, so a song liked on the web shows up here and one
+   * unliked there goes away. A null answer means signed out or the read failed,
+   * in which case the local cache is left exactly as it was.
+   */
+  syncLikes: async () => {
+    if (!get().auth.authed) return;
+    const remote = await window.wavy.accountLiked().catch(() => null);
+    if (!remote) return;
+    set((s) => {
+      const merged = mergeLikes({ likes: s.likes, likedTracks: s.likedTracks }, remote);
+      queueMicrotask(() => persistLibrary());
+      return { likes: merged.likes, likedTracks: merged.likedTracks };
+    });
+  },
+
+  loadAccountPlaylists: async (force = false) => {
+    if (!get().auth.authed) {
+      set({ accountPlaylists: [], playlistsState: 'idle' });
+      return;
+    }
+    if (!force && get().playlistsState === 'loading') return;
+    set({ playlistsState: 'loading' });
+    try {
+      const list = await window.wavy.accountPlaylists();
+      set({ accountPlaylists: list ?? [], playlistsState: 'ready' });
+    } catch {
+      set({ accountPlaylists: [], playlistsState: 'error' });
+    }
+  },
+
+  addToPlaylist: async (playlistId, track) => {
+    if (!get().auth.authed) return false;
+    const ok = await window.wavy.accountPlaylistAdd(playlistId, track.videoId).catch(() => false);
+    if (!ok) set({ error: 'Could not add that song to the playlist.' });
+    return ok;
+  },
 
   playRecents: (i) => {
     const { recents } = get();
@@ -574,8 +640,16 @@ export const useStore = create<PlayerStore>((set, get) => ({
       return;
     }
     set({ auth: a, homeFeed: [], homeState: 'loading' });
-    // feed differs between anonymous and signed-in — refetch
+    // feed differs between anonymous and signed-in — refetch. The library and
+    // the likes both belong to the account that just signed in, so pull those
+    // too or the UI would keep showing the previous user's data.
     void fetchHomeFeed();
+    if (a.authed) {
+      void get().syncLikes();
+      void get().loadAccountPlaylists(true);
+    } else {
+      set({ accountPlaylists: [], playlistsState: 'idle' });
+    }
   },
 
   refreshHome: () => {
@@ -966,16 +1040,39 @@ export const useStore = create<PlayerStore>((set, get) => ({
     if (track) get().toggleLikeTrack(track);
   },
 
-  toggleLikeTrack: (track) =>
+  toggleLikeTrack: (track) => {
+    const wasLiked = !!get().likes[track.videoId];
+    // optimistic first: the heart must never lag behind the click, and liking
+    // is a network write now, so waiting for YouTube would feel broken
     set((s) => {
-      const liked = !!s.likes[track.videoId];
-      const likes = { ...s.likes, [track.videoId]: !liked };
-      const likedTracks = liked
+      const likes = { ...s.likes, [track.videoId]: !wasLiked };
+      const likedTracks = wasLiked
         ? s.likedTracks.filter((t) => t.videoId !== track.videoId)
         : [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)];
       queueMicrotask(() => persistLibrary());
       return { likes, likedTracks };
-    }),
+    });
+    // signed out: the local write above is the whole story
+    if (!get().auth.authed) return;
+    void window.wavy
+      .accountLike(track.videoId, !wasLiked)
+      .then((ok) => {
+        if (ok) return;
+        // the write did not land — put the UI back the way it was rather than
+        // showing a like the account does not have
+        set((s) => {
+          const likes = { ...s.likes, [track.videoId]: wasLiked };
+          const likedTracks = wasLiked
+            ? [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)]
+            : s.likedTracks.filter((t) => t.videoId !== track.videoId);
+          queueMicrotask(() => persistLibrary());
+          return { likes, likedTracks, error: 'Could not save that like to your account.' };
+        });
+      })
+      .catch(() => {
+        /* the IPC itself failed; the rollback above is the important part */
+      });
+  },
 
   rememberSearch: (q) => {
     const term = q.trim();
@@ -1063,6 +1160,12 @@ void (async () => {
   try {
     const a = await window.wavy.authStatus();
     useStore.setState({ auth: a });
+    // reconcile the local like cache with the account once per launch, and
+    // warm the playlists so the Library tab has them ready
+    if (a.authed) {
+      void useStore.getState().syncLikes();
+      void useStore.getState().loadAccountPlaylists();
+    }
   } catch {
     /* anonymous is a fine fallback */
   }

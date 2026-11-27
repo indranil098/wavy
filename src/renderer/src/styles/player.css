@@ -1,0 +1,904 @@
+/* Tailwind v4 — theme + utilities only. The app ships its own reset in
+   app.css, so pulling in preflight would undo the existing design system. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* ==========================================================================
+   Now playing
+   A smoked-glass slab floating over the record's own light. One disc, one
+   readout, one restrained accent pulled from the sleeve.
+   ========================================================================== */
+
+.player {
+  --np-text: #f8f6ff;
+  --np-dim: rgba(248, 246, 255, 0.62);
+  --np-faint: rgba(248, 246, 255, 0.4);
+  --np-line: rgba(255, 255, 255, 0.1);
+  --np-line-strong: rgba(255, 255, 255, 0.16);
+  --np-hover: rgba(255, 255, 255, 0.09);
+  --np-ink: #08070b;
+  --np-glass-solid: rgba(18, 17, 24, 0.94);
+  --np-play-bg: #ffffff;
+  --np-play-fg: #0a0910;
+  --np-heart: #ff6b8e;
+  --np-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  --np-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+}
+
+/* The global window pill belongs to the library; the full player brings its
+   own title bar and window controls. */
+.app.is-player-full .top-cluster { display: none; }
+
+.player-full {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--np-ink);
+  pointer-events: none;
+}
+
+.player.is-full .player-full { pointer-events: auto; }
+
+.player:not(.is-full) .player-full {
+  visibility: hidden;
+  transition: visibility 0s linear 0.36s;
+}
+
+.player.is-full .player-full { visibility: visible; }
+
+/* --------------------------------------------------------------- backdrop */
+
+.np-bg { position: absolute; inset: 0; overflow: hidden; background: var(--np-ink); }
+
+.np-flat { position: absolute; inset: 0; opacity: 0.5; filter: blur(60px) saturate(1.5); transform: scale(1.2); }
+
+.np-bg-layer { position: absolute; inset: 0; }
+
+.np-bg-art {
+  position: absolute;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  object-fit: cover;
+  filter: blur(40px) saturate(1.55) brightness(0.6);
+  transform: scale(1.06);
+  will-change: opacity;
+}
+
+.np-bg-tint {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(58% 48% at 22% 16%, rgba(var(--accent-rgb), 0.4), transparent 72%),
+    radial-gradient(46% 44% at 84% 76%, rgba(var(--accent-rgb), 0.16), transparent 70%),
+    linear-gradient(180deg, rgba(6, 6, 9, 0.4) 0%, rgba(6, 6, 9, 0.62) 50%, rgba(5, 5, 8, 0.93) 100%);
+}
+
+.np-bg-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(128% 96% at 50% 42%, transparent 28%, rgba(4, 4, 7, 0.74) 100%);
+}
+
+.np-noise {
+  position: absolute;
+  inset: 0;
+  background-image: var(--np-noise);
+  background-size: 180px 180px;
+  opacity: 0.07;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+/* ----------------------------------------------------------- title bar */
+
+.np-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 0 18px;
+  -webkit-app-region: drag;
+}
+
+.np-chrome button, .np-chrome select, .np-win-controls { -webkit-app-region: no-drag; }
+
+.np-chrome-btn {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--np-dim);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--np-line);
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.np-chrome-btn:hover { color: var(--np-text); background: rgba(255, 255, 255, 0.12); }
+
+.np-brand {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: var(--np-faint);
+  padding-left: 4px;
+}
+
+.np-win-controls { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+
+.np-chrome .win-btn { width: 34px; height: 34px; color: var(--np-dim); }
+.np-chrome .win-btn:hover { color: var(--np-text); background: rgba(255, 255, 255, 0.1); }
+.np-chrome .win-btn-close:hover { color: #fff; background: #c0392b; }
+
+/* --------------------------------------------------------------- stage */
+
+.np-stage {
+  position: absolute;
+  inset: 56px 0 0;
+  display: grid;
+  place-items: center;
+  padding: 12px 36px 34px;
+}
+
+.np-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: stretch;
+  width: min(1520px, calc(100vw - 112px));
+  /* fills the stage: with no glass panel the content has no visual box, so a
+     capped height only left dead space above and below it */
+  height: 100%;
+  padding: 38px 46px;
+  transition: width 460ms var(--np-ease);
+}
+
+.np-card.has-lyrics { width: min(1720px, calc(100vw - 112px)); }
+
+.np-player {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: clamp(30px, 3.4vw, 64px);
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 1260px;
+  margin-inline: auto;
+  padding: 4px;
+  /* room between the readout and the lyrics divider; the card keeps a fixed
+     width, so without this the seek bar and timings sit on the rule */
+  transition: padding-right 460ms var(--np-ease);
+}
+
+.np-card.has-lyrics .np-player { padding-right: clamp(28px, 3vw, 52px); }
+
+.np-readout { min-width: 0; }
+
+/* ---------------------------------------------------------------- disc */
+
+.np-disc-wrap {
+  --disc: clamp(210px, 34vh, 380px);
+  position: relative;
+  width: var(--disc);
+  height: var(--disc);
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+}
+
+.np-disc-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.32) 0%, rgba(var(--accent-rgb), 0.07) 52%, transparent 72%);
+  filter: blur(22px);
+}
+
+.np-disc {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.55),
+    0 8px 24px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  will-change: transform;
+  transform: translateZ(0);
+}
+
+.np-disc-art { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.np-disc-grooves {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.2) 0 1px, transparent 1px 4px);
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.np-disc-grooves::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 0 34%, rgba(0, 0, 0, 0.16) 68%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.np-disc-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 33%;
+  height: 33%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+
+.np-disc-hole {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7%;
+  height: 7%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #08070b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 0 8px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+/* Fixed specular band: the light stays put while the record turns under it. */
+.np-disc-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 205deg, transparent 0deg, rgba(255, 255, 255, 0.18) 32deg, transparent 74deg, transparent 190deg, rgba(255, 255, 255, 0.1) 236deg, transparent 296deg);
+  mask-image: radial-gradient(circle, transparent 0 16%, #000 34%, #000 100%);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 16%, #000 34%, #000 100%);
+  mix-blend-mode: screen;
+  opacity: 0.7;
+}
+
+/* -------------------------------------------------------------- head */
+
+.np-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.np-title-row .np-title { min-width: 0; }
+
+.np-meta { min-height: 104px; }
+
+.np-title {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 2.4vw, 46px);
+  font-weight: 640;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--np-text);
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+}
+
+.np-byline { margin-top: 9px; color: var(--np-dim); font-size: 13.5px; line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+
+.np-byline .row-link { color: inherit; font-size: inherit; max-width: none; }
+.np-byline .row-link:hover, .np-byline .row-link:focus-visible { color: var(--np-text); }
+.np-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.5; flex: 0 0 auto; }
+
+.np-like {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--np-dim);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--np-line);
+  transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+}
+
+.np-like:hover { color: var(--np-text); background: rgba(255, 255, 255, 0.1); }
+
+.np-like.is-liked {
+  color: var(--np-heart);
+  background: color-mix(in srgb, var(--np-heart) 14%, transparent);
+  border-color: color-mix(in srgb, var(--np-heart) 32%, transparent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--np-heart) 24%, transparent);
+}
+
+.np-like-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  pointer-events: none;
+}
+
+.np-burst-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------------- seek */
+
+.np-seek-block { margin: 24px 0 20px; }
+
+.np-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 20px;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.np-seek-track {
+  position: relative;
+  flex-grow: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: height 180ms var(--np-ease);
+}
+
+.np-seek:hover .np-seek-track, .np-seek.is-dragging .np-seek-track { height: 6px; }
+
+.np-seek-range {
+  position: absolute;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.9) 0%, rgba(var(--accent-rgb), 0.95) 30%, #fff 100%);
+  box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.35);
+}
+
+.np-vol-slider .np-seek-range { background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), #fff); box-shadow: none; }
+
+.np-seek-thumb {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.13), 0 4px 10px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.np-seek:hover .np-seek-thumb,
+.np-seek.is-dragging .np-seek-thumb,
+.np-seek:focus-within .np-seek-thumb { opacity: 1; }
+
+.np-seek-thumb:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 4px; }
+
+.np-seek-times { display: flex; align-items: center; gap: 12px; margin-top: 5px; }
+
+.np-time {
+  min-width: 38px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--np-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.np-time:last-child { text-align: right; }
+
+.np-quality {
+  margin: 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--np-line);
+  border-radius: 999px;
+  color: var(--np-faint);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------- transport */
+
+.np-icon-btn {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--np-dim);
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.np-icon-btn:hover { color: var(--np-text); background: var(--np-hover); }
+
+.np-icon-btn.is-on {
+  color: var(--np-text);
+  background: rgba(var(--accent-rgb), 0.18);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.32);
+}
+
+.np-icon-btn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.8); outline-offset: 2px; }
+
+.np-icon-btn.is-small { width: 34px; height: 34px; }
+
+.np-icon-btn.np-skip { width: 46px; height: 46px; color: var(--np-text); }
+
+.np-play {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  flex: 0 0 auto;
+  margin: 0 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--np-play-bg);
+  color: var(--np-play-fg);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  will-change: transform;
+}
+
+.np-play:hover { box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 #fff; }
+
+.np-play:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 3px; }
+
+.np-play-icon { position: absolute; inset: 0; display: grid; place-items: center; }
+
+/* ------------------------------------------------------------- bottom */
+
+.np-bottom { margin-top: 24px; }
+
+.np-volume { min-width: 0; }
+
+.np-vol-btn {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--np-dim);
+  transition: color 160ms ease, background 160ms ease;
+}
+
+.np-vol-btn:hover { color: var(--np-text); background: var(--np-hover); }
+
+.np-wave { display: flex; align-items: flex-end; gap: 2px; height: 16px; }
+
+.np-wave i {
+  display: block;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.np-vol-slider { width: 116px; flex: 0 0 auto; height: 16px; }
+
+.np-aux { margin-left: auto; }
+
+.np-menu-btn {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--np-dim);
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.np-menu-btn:hover, .np-menu-btn.is-open { color: var(--np-text); background: var(--np-hover); }
+
+/* ---------------------------------------------------------------- rail */
+/* one column on the right, two tenants: lyrics and the queue swap places
+   inside it, so opening one dissolves the other rather than stacking */
+
+.np-rail {
+  position: relative;
+  z-index: 1;
+  flex: 0 1 auto;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: width 460ms var(--np-ease), opacity 240ms ease;
+}
+
+.np-card.has-lyrics .np-rail { width: clamp(280px, 26vw, 400px); opacity: 1; }
+
+.np-rail-inner {
+  position: relative;
+  width: clamp(280px, 26vw, 400px);
+  height: 100%;
+  min-height: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* absolutely filled, so the pane's height is the inner's height exactly:
+   a percentage chain through the extra AnimatePresence wrapper left the queue
+   with no definite height, so its list grew past the window instead of scrolling */
+.np-rail-pane {
+  position: absolute;
+  inset: 0;
+  padding-left: 36px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.np-rail-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 26px; }
+
+.np-rail-title {
+  margin-right: auto;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--np-text);
+}
+
+.np-rail .lyrics-src { margin: 0; }
+.np-rail .lyrics-src span { display: none; }
+
+.np-rail .lyrics-viewport { flex: 1 1 0; min-height: 0; }
+
+.np-rail .lyrics-list { padding: 0 10px 0 0; }
+
+.np-rail .lyrics-line {
+  height: 64px;
+  color: var(--np-text);
+  font-size: clamp(17px, 2.1vh, 22px);
+}
+
+.np-rail .lyrics-empty { color: var(--np-dim); font-size: 14px; }
+
+/* --------------------------------------------------------------- queue rail */
+/* the queue is a tenant of the rail, not a sheet over the app: no panel, no
+   background of its own — the artwork backdrop shows straight through it and
+   the text goes white so it reads against any cover */
+
+.np-rail-pane.is-queue { min-height: 0; }
+
+.queue-rail {
+  --text: var(--np-text);
+  --text-dim: var(--np-dim);
+  --text-faint: var(--np-faint);
+  --surface: rgba(255, 255, 255, 0.055);
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --border-soft: rgba(255, 255, 255, 0.1);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* the base panel clips to its rounded corners; a row dragged outside the
+     scroll box would be cut off mid-drag instead of riding over its neighbours */
+  overflow: visible;
+}
+
+/* only the list scrolls, so the clip lives there and the drag is free above it */
+.queue-rail .queue-scroll {
+  padding: 0 0 10px;
+  overflow-y: auto;
+  overflow-x: visible;
+}
+
+.queue-rail .queue-head { padding: 0 0 18px; }
+.queue-rail .queue-close { width: 34px; height: 34px; margin-left: auto; }
+.queue-rail .queue-close:hover { background: var(--np-hover); color: var(--np-text); }
+
+/* the now-playing row sits on the bare backdrop like every other row — no
+   panel, so nothing of its own shows behind the text */
+.queue-rail .queue-now {
+  margin: 0 0 14px;
+  padding: 6px 0 14px 0;
+  border-radius: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.queue-rail .queue-now::before { display: none; }
+
+.queue-rail .queue-label { padding: 0 2px 10px; color: var(--np-faint); }
+
+.queue-rail .queue-list { gap: 2px; }
+
+/* framer owns transform and opacity while a row is dragged or reordered; the
+   shared .queue-row rules animate both in CSS and would pin the row under the
+   pointer, which is why a drag could only ever move one position */
+.queue-rail .queue-row,
+.queue-rail .queue-row:active {
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 4px 6px 0;
+  border-radius: 12px;
+  animation: none;
+  transition: background 140ms ease;
+  transform: none;
+  cursor: default;
+  touch-action: none;
+}
+
+.queue-rail .queue-row:hover { background: rgba(255, 255, 255, 0.06); }
+
+.queue-rail .queue-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.queue-rail .queue-song { color: var(--np-text); }
+.queue-rail .queue-artist { color: var(--np-dim); }
+
+.queue-rail .queue-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 40px;
+  flex: 0 0 auto;
+  color: var(--np-faint);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.queue-rail .queue-row:hover .queue-grip,
+.queue-rail .queue-grip:focus-visible { opacity: 1; }
+
+.queue-rail .queue-grip:hover { color: var(--np-text); }
+.queue-rail .queue-grip:active { cursor: grabbing; }
+
+.queue-rail .queue-remove { color: var(--np-faint); }
+.queue-rail .queue-remove:hover { background: rgba(255, 90, 90, 0.16); color: #ff8a8a; }
+
+.queue-rail .queue-foot {
+  padding: 14px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.queue-rail .queue-auto { color: var(--np-dim); }
+.queue-rail .queue-auto:hover { color: var(--np-text); }
+
+.queue-rail .queue-clear {
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--np-dim);
+}
+
+.queue-rail .queue-clear:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--np-text);
+}
+
+.queue-rail .queue-empty { color: var(--np-faint); padding: 36px 12px; }
+.queue-rail .queue-empty p { color: var(--np-dim); }
+
+
+/* ---------------------------------------------------------------- mini */
+
+.player-mini {
+  position: absolute;
+  bottom: 22px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: min(660px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 14px 10px;
+  border-radius: 22px;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.09), rgba(20, 19, 26, 0.58));
+  border: 1px solid var(--np-line-strong);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(30px) saturate(1.5);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  will-change: transform, opacity;
+}
+
+.player-mini:hover { border-color: rgba(255, 255, 255, 0.24); }
+
+.player.is-full .player-mini { pointer-events: none; }
+
+.player-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 2px;
+}
+
+.player-mini-art {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: 0 0 auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.player-mini-art.is-spinning { animation: np-mini-spin 28s linear infinite; }
+
+@keyframes np-mini-spin { to { transform: rotate(360deg); } }
+
+.player-mini-meta { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+
+.player-mini-title { color: var(--np-text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.player-mini-author { color: var(--np-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* timing row — the bar is the only transport on most pages, so it shows real
+   elapsed / remaining rather than a decorative fill */
+.player-mini-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.player-mini-time {
+  min-width: 34px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--np-faint);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.player-mini-time.is-right { text-align: right; }
+
+/* the pill's slider is slimmer than the full player's, and its thumb only
+   appears on hover so the bar stays quiet when idle */
+.np-seek-mini { flex: 1 1 auto; height: 14px; }
+
+.np-seek-mini .np-seek-track { height: 3px; }
+
+.np-seek-mini:hover .np-seek-track,
+.np-seek-mini.is-dragging .np-seek-track { height: 5px; }
+
+.np-seek-mini .np-seek-thumb { width: 10px; height: 10px; }
+
+.player-mini .np-icon-btn { width: 34px; height: 34px; }
+
+.player-mini .track-menu-btn { width: 32px; height: 32px; flex: 0 0 auto; opacity: 0.7; }
+.player-mini .track-menu-btn:hover, .player-mini .track-menu-btn.is-open { opacity: 1; }
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 1060px) {
+  .np-card.has-lyrics .np-disc-wrap { display: none; }
+}
+
+@media (max-width: 980px) {
+  .np-stage { padding: 8px 22px 26px; }
+  .np-card { width: calc(100vw - 76px); padding: 28px; }
+  .np-card.has-lyrics { width: calc(100vw - 60px); padding-left: 28px; padding-right: 28px; }
+  .np-disc-wrap { --disc: 250px; }
+  .np-card.has-lyrics .np-rail { width: clamp(250px, 32vw, 320px); }
+  .np-rail-inner { width: clamp(250px, 32vw, 320px); padding-left: 24px; }
+  .np-title { font-size: clamp(24px, 3.2vh, 30px); }
+}
+
+@media (max-width: 760px) {
+  .np-card.has-lyrics .np-rail { width: 240px; }
+  .np-rail-inner { width: 240px; padding-left: 20px; }
+}
+
+@media (max-height: 720px) {
+  .np-card { padding: 24px 28px; }
+  .np-chrome { height: 48px; }
+  .np-stage { inset: 48px 0 0; padding-bottom: 22px; }
+  .np-meta { min-height: 76px; }
+  .np-title { font-size: clamp(22px, 3.4vh, 27px); }
+  .np-seek-block { margin: 14px 0 12px; }
+  .np-play { width: 56px; height: 56px; margin: 0 8px; }
+  .np-icon-btn.np-skip { width: 42px; height: 42px; }
+  .np-icon-btn { width: 38px; height: 38px; }
+  .np-bottom { margin-top: 14px; }
+  .np-disc-wrap { --disc: clamp(170px, 29vh, 240px); }
+  .np-byline { margin-top: 6px; font-size: 12.5px; }
+}
+
+/* ---------------------------------------------------------- light theme */
+
+:root[data-theme='light'] .player {
+  --np-text: #17131d;
+  --np-dim: rgba(23, 19, 29, 0.64);
+  --np-faint: rgba(23, 19, 29, 0.42);
+  --np-line: rgba(23, 19, 29, 0.12);
+  --np-line-strong: rgba(255, 255, 255, 0.7);
+  --np-hover: rgba(23, 19, 29, 0.07);
+  --np-ink: #f4f0f8;
+  --np-glass-solid: rgba(247, 244, 250, 0.96);
+  --np-play-bg: #17131d;
+  --np-play-fg: #ffffff;
+  --np-heart: #e23e66;
+}
+
+:root[data-theme='light'] .np-bg-art { filter: blur(40px) saturate(1.3) brightness(1.05); opacity: 0.8; }
+
+:root[data-theme='light'] .np-bg-tint {
+  background:
+    radial-gradient(58% 48% at 22% 16%, rgba(var(--accent-rgb), 0.25), transparent 70%),
+    linear-gradient(180deg, rgba(250, 247, 255, 0.58) 0%, rgba(246, 241, 252, 0.8) 52%, rgba(238, 232, 246, 0.94) 100%);
+}
+
+:root[data-theme='light'] .np-bg-veil {
+  background: radial-gradient(128% 96% at 50% 42%, transparent 34%, rgba(232, 225, 242, 0.6) 100%);
+}
+
+:root[data-theme='light'] .np-title { text-shadow: none; }
+:root[data-theme='light'] .np-seek-range { background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.85), #17131d 100%); }
+:root[data-theme='light'] .np-seek-track { background: rgba(23, 19, 29, 0.14); }
+:root[data-theme='light'] .np-play { box-shadow: 0 16px 36px rgba(47, 33, 64, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22); }
+:root[data-theme='light'] .np-seek-thumb { background: #17131d; box-shadow: 0 0 0 4px rgba(23, 19, 29, 0.12), 0 4px 10px rgba(0, 0, 0, 0.22); }
+:root[data-theme='light'] .player-mini { background: linear-gradient(120deg, rgba(255, 255, 255, 0.72), rgba(244, 239, 249, 0.6)); }
+
+/* ---------------------------------------------------------- blur off */
+
+.no-blur .np-bg-art { display: none; }
+.no-blur .np-flat { opacity: 0.9; filter: none; }
+.no-blur .player-mini { backdrop-filter: none; background: var(--np-glass-solid); }
+.no-blur .np-rail .lyrics-src select { backdrop-filter: none; }
+
+/* --------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .np-card, .np-rail, .player-mini-art.is-spinning {
+    animation: none !important;
+    transition: none !important;
+  }
+  .np-play, .np-like, .np-icon-btn { transition: none; }
+}

@@ -13,6 +13,7 @@ import { Collection } from './components/Collection';
 import { Player } from './components/Player';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { ContextMenuHost } from './components/ContextMenu';
+import { AddToPlaylist } from './components/AddToPlaylist';
 
 /** remembers the last audible volume across a mute, for M to restore it */
 let lastAudibleVolume = 0.8;
@@ -175,6 +176,7 @@ export default function App() {
           <Player />
           <ShortcutSheet />
           <ContextMenuHost />
+          <AddToPlaylist />
         </ErrorBoundary>
       </div>
     </MotionConfig>

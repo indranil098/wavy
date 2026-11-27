@@ -16,6 +16,7 @@ import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylis
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
 import { logError } from './log';
+import { setMediaToolbarState } from './taskbar';
 import type { Track } from '../shared/types';
 import type { FeedSection } from '../shared/feed';
 
@@ -147,6 +148,24 @@ export function registerIpc() {
   ipcMain.handle('wavy:playlist', (_e, playlistId: string) => getPlaylistTracks(String(playlistId ?? '')));
   // album / playlist / artist page in one shape — the renderer never guesses
   ipcMain.handle('wavy:collection', (_e, id: string) => getCollectionPage(String(id ?? '')));
+
+  // the signed-in user's own music library — playlists, and the account's likes
+  ipcMain.handle('wavy:account:playlists', async () => {
+    const { getAccountPlaylists } = await import('./providers/youtube');
+    return getAccountPlaylists();
+  });
+  ipcMain.handle('wavy:account:liked', async () => {
+    const { fetchLikedTracks } = await import('./providers/youtube');
+    return fetchLikedTracks();
+  });
+  ipcMain.handle('wavy:account:like', async (_e, videoId: string, liked: boolean) => {
+    const { setRemoteLike } = await import('./providers/youtube');
+    return setRemoteLike(String(videoId ?? ''), !!liked);
+  });
+  ipcMain.handle('wavy:account:playlist-add', async (_e, playlistId: string, videoId: string) => {
+    const { addTrackToPlaylist } = await import('./providers/youtube');
+    return addTrackToPlaylist(String(playlistId ?? ''), String(videoId ?? ''));
+  });
 
 
   ipcMain.handle('wavy:search', (_e, query: string) => searchEverything(String(query ?? '').trim()));
@@ -288,6 +307,12 @@ export function registerIpc() {
     } else if (action === 'close') {
       win.close();
     }
+  });
+
+  // the renderer reports play/pause so the Windows taskbar thumbnail buttons can
+  // show the right glyph in the middle of the row
+  ipcMain.on('wavy:media-state', (_e, playing: boolean) => {
+    setMediaToolbarState(!!playing);
   });
 
   // updater actions from the sidebar / settings

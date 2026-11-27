@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld('wavy', {
   homefeedRefresh: () => ipcRenderer.invoke('wavy:homefeed:refresh'),
   playlist: (id: string) => ipcRenderer.invoke('wavy:playlist', id),
   collection: (id: string) => ipcRenderer.invoke('wavy:collection', id),
+  accountPlaylists: () => ipcRenderer.invoke('wavy:account:playlists'),
+  accountLiked: () => ipcRenderer.invoke('wavy:account:liked'),
+  accountLike: (videoId: string, liked: boolean) =>
+    ipcRenderer.invoke('wavy:account:like', videoId, liked),
+  accountPlaylistAdd: (playlistId: string, videoId: string) =>
+    ipcRenderer.invoke('wavy:account:playlist-add', playlistId, videoId),
   suggestions: (q: string) => ipcRenderer.invoke('wavy:suggestions', q),
   libraryGet: () => ipcRenderer.invoke('wavy:library:get'),
   libraryPatch: (
@@ -49,6 +55,16 @@ contextBridge.exposeInMainWorld('wavy', {
     ipcRenderer.on('wavy:quality', (_e, info) => cb(info));
   },
   window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action),
+  /** Windows taskbar thumbnail buttons — the click arrives here, the page acts. */
+  onMediaAction: (cb: (action: 'prev' | 'toggle' | 'next') => void) => {
+    // returns an unsubscribe: effects re-run under StrictMode, and a stacked
+    // listener would fire every click twice (play + pause, i.e. nothing)
+    const handler = (_e: unknown, action: 'prev' | 'toggle' | 'next') => cb(action);
+    ipcRenderer.on('wavy:media-action', handler);
+    return () => ipcRenderer.removeListener('wavy:media-action', handler);
+  },
+  /** tell the taskbar buttons whether to draw play or pause */
+  reportMediaState: (playing: boolean) => ipcRenderer.send('wavy:media-state', playing),
   appVersion: () => ipcRenderer.invoke('wavy:app:version'),
   updaterCheck: () => ipcRenderer.invoke('wavy:updater:check') as Promise<unknown>,
   updaterInstall: () => ipcRenderer.send('wavy:updater:install'),

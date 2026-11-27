@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useStore } from '../store';
 import type { Track } from '../../../shared/types';
@@ -14,31 +14,32 @@ import {
   type CollectionMenuTarget
 } from './ContextMenu';
 
-type LibraryTab = 'liked' | 'recent' | 'albums' | 'artists';
+type LibraryTab = 'liked' | 'playlists' | 'recent' | 'albums' | 'artists';
 
 const TABS: Array<{ id: LibraryTab; label: string; emptyIcon: string }> = [
   { id: 'liked', label: 'Liked songs', emptyIcon: 'heart' },
+  { id: 'playlists', label: 'Playlists', emptyIcon: 'queue' },
   { id: 'recent', label: 'Recently played', emptyIcon: 'clock' },
   { id: 'albums', label: 'Albums', emptyIcon: 'disc' },
   { id: 'artists', label: 'Artists', emptyIcon: 'person' }
 ];
 
-function fmtTime(sec?: number): string {
-  if (!sec || !Number.isFinite(sec)) return '–:––';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 interface CollectionEntry {
   id: string;
-  kind: 'album' | 'artist';
+  kind: 'album' | 'artist' | 'playlist';
   title: string;
   subtitle: string;
   thumb?: string;
   artistId?: string;
   artistName?: string;
   count: number;
+}
+
+function fmtTime(sec?: number): string {
+  if (!sec || !Number.isFinite(sec)) return '–:––';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 /** Roll the tracks Wavy already knows into albums and artists. */
@@ -208,7 +209,13 @@ function EmptyState({
           detail: 'Tap the heart on a song and it stays here, ready for whenever you come back.',
           action: 'Find music'
         }
-      : tab === 'recent'
+      : tab === 'playlists'
+        ? {
+            title: 'No playlists yet',
+            detail: 'Playlists saved in your YouTube Music library appear here.',
+            action: 'Find music'
+          }
+        : tab === 'recent'
         ? {
             title: 'Nothing played yet',
             detail: 'Start a song and your listening history will build itself here.',
@@ -267,8 +274,39 @@ export function Library() {
     });
   }, [likedTracks, recents]);
   const { albums, artists } = useMemo(() => collectionsFrom(allTracks), [allTracks]);
+  const accountPlaylists = useStore((s) => s.accountPlaylists);
+  const playlistsState = useStore((s) => s.playlistsState);
+  const loadAccountPlaylists = useStore((s) => s.loadAccountPlaylists);
+  const authed = useStore((s) => s.auth.authed);
+
+  // open the tab from the account the moment it is asked for, not on boot, so
+  // a signed-out first run never pays for a library request
+  useEffect(() => {
+    if (tab === 'playlists' && authed && playlistsState === 'idle') void loadAccountPlaylists();
+  }, [tab, authed, playlistsState, loadAccountPlaylists]);
+
+  const playlistEntries: CollectionEntry[] = useMemo(
+    () =>
+      accountPlaylists
+        // the library landing mixes playlists with artists, albums and profiles;
+        // this tab is only the playlists, and the other kinds have their own tabs
+        .filter((p) => p.kind === 'playlist')
+        // Liked Music is the account's like list, which already has its own tab
+        .filter((p) => p.id !== 'LM' && p.id !== 'VLLM')
+        .map((p) => ({
+          id: p.id,
+          kind: 'playlist' as const,
+          title: p.title,
+          subtitle: p.subtitle,
+          thumb: p.thumb,
+          count: 0
+        })),
+    [accountPlaylists]
+  );
+
   const counts: Record<LibraryTab, number> = {
     liked: likedTracks.length,
+    playlists: playlistEntries.length,
     recent: recents.length,
     albums: albums.length,
     artists: artists.length
@@ -415,6 +453,17 @@ export function Library() {
             </div>
           ) : (
             <EmptyState tab="liked" onFind={findMusic} />
+          ))}
+
+        {tab === 'playlists' &&
+          (playlistEntries.length ? (
+            <div className="library-grid">
+              {playlistEntries.map((entry) => (
+                <CollectionCard key={entry.id} entry={entry} onOpen={openEntry} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState tab="playlists" onFind={findMusic} />
           ))}
 
         {tab === 'recent' &&

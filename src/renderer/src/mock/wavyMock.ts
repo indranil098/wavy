@@ -147,6 +147,23 @@ export function installMockWavy(): void {
         ]
       };
     },
+    async accountPlaylists() {
+      return [
+        { id: 'PLmock1', kind: 'playlist' as const, title: 'Late night', subtitle: 'Playlist', thumb: thumb(1) },
+        { id: 'PLmock2', kind: 'playlist' as const, title: 'Drive', subtitle: 'Playlist', thumb: thumb(2) }
+      ];
+    },
+    async accountLiked() {
+      return null;
+    },
+    async accountLike() {
+      return false;
+    },
+    async accountPlaylistAdd() {
+      return false;
+    },
+    onMediaAction() {},
+    reportMediaState() {},
     async resolve() {
       return null;
     },

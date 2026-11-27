@@ -48,6 +48,19 @@ export function clearUserUpNext(queue: readonly QueueTrack[], index: number): Qu
 }
 
 /**
+ * Drag to reorder. The panel only ever shows what is ahead of the playing
+ * track, so its list IS the queue's tail: replacing that tail reorders
+ * everything ahead without the history or the playing track moving.
+ */
+export function reorderUpNext(
+  queue: readonly QueueTrack[],
+  index: number,
+  upNext: readonly QueueTrack[]
+): QueueTrack[] {
+  return [...queue.slice(0, index + 1), ...upNext];
+}
+
+/**
  * Jump to [to]: hand-queued entries between the playing track and the target
  * were skipped, so they go. The returned index is the target's new position.
  */

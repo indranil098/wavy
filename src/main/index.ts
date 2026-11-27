@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, protocol, net, type BrowserWindow as Electron
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
 import { registerIpc } from './ipc';
+import { installThumbnailToolbar } from './taskbar';
 import { initUpdater } from './updater';
 import { getStream, streamCache } from './providers/youtube';
 import { rerouteOnFailure } from './resolver';
@@ -66,6 +67,7 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
+
 function createWindow(): BrowserWindowType {
   const win = new BrowserWindow({
     width: 1920,
@@ -89,6 +91,8 @@ function createWindow(): BrowserWindowType {
   });
 
   win.once('ready-to-show', () => win.show());
+
+  installThumbnailToolbar(win);
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL);

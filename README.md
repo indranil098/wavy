@@ -39,13 +39,20 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 - Home feed shelves, full search with suggestions, library and collection views
 - Context menus and track menus everywhere; keyboard-first navigation throughout
 
+### Your account
+- Your YouTube Music playlists sync into the Library, and open into their full track lists
+- Likes are two-way: liking here likes on your account, and songs liked on the web appear here
+- Add any song to any of your playlists straight from its context menu
+
 ### Player
 - Single always-mounted player with two presentation states (mini and full) — no mount races, no flaky back button
-- Art-derived aurora backdrop, keyboard controls, space-efficient mini-player centering
+- Art-derived aurora backdrop, keyboard controls, scrubbable mini bar with live elapsed / remaining
+- A right-hand rail that swaps between lyrics and the queue, with drag-to-reorder on up next
 
 ### Ergonomics
 - Full keyboard shortcuts sheet (`?`), text-field-safe global bindings
 - Settings for animation speed, blur effects, audio output, crossfade and transition style
+- Windows taskbar thumbnail buttons for previous / play-pause / next
 
 <details>
 <summary><strong>Keyboard shortcuts</strong></summary>

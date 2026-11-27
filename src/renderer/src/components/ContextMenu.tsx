@@ -62,6 +62,12 @@ type MenuOpenDetail = Omit<MenuRequest, 'id'>;
 const OPEN_EVENT = 'wavy:context-menu';
 const CLOSE_EVENT = 'wavy:context-menu-close';
 
+/** "Add to playlist" needs its own surface, so the menu just announces intent. */
+export const ADD_TO_PLAYLIST_EVENT = 'wavy:add-to-playlist';
+export interface AddToPlaylistDetail {
+  track: Track;
+}
+
 export function anchorFromEvent(e: { clientX: number; clientY: number }): MenuAnchor {
   return {
     left: e.clientX,
@@ -186,6 +192,8 @@ export function ContextMenuHost() {
   const view = useStore((s) => s.view);
   const expanded = useStore((s) => s.expanded);
   const shortcutsOpen = useStore((s) => s.shortcutsOpen);
+  const authed = useStore((s) => s.auth.authed);
+  const accountPlaylists = useStore((s) => s.accountPlaylists);
 
   const close = useCallback(() => {
     const current = requestRef.current;
@@ -362,6 +370,18 @@ export function ContextMenuHost() {
         onSelect: () => toggleLikeTrack(track)
       }
     ];
+    // only offered when there is somewhere to put it
+    if (authed && accountPlaylists.length) {
+      links.push({
+        key: 'add-playlist',
+        label: 'Add to playlist',
+        icon: 'plus',
+        onSelect: () =>
+          window.dispatchEvent(
+            new CustomEvent<AddToPlaylistDetail>(ADD_TO_PLAYLIST_EVENT, { detail: { track } })
+          )
+      });
+    }
     if (track.authorId) {
       links.push({
         key: 'artist',

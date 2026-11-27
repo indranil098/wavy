@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { appendToQueue, clearUserUpNext, insertNext, jump, tierOf, type QueueTrack } from '../src/renderer/src/queue/userQueue';
+import {
+  appendToQueue,
+  clearUserUpNext,
+  insertNext,
+  jump,
+  reorderUpNext,
+  tierOf,
+  type QueueTrack
+} from '../src/renderer/src/queue/userQueue';
 
 const track = (id: string, tier?: QueueTrack['tier']): QueueTrack => ({
   videoId: id,
@@ -58,5 +66,22 @@ describe('user queue', () => {
     const out = jump(queue, 2, 0);
     expect(ids(out.queue)).toBe('a,x,b');
     expect(out.index).toBe(0);
+  });
+
+  it('reorders only what is ahead of the playing track', () => {
+    const queue = [track('a'), track('b'), track('c'), track('d')];
+    expect(ids(reorderUpNext(queue, 1, [queue[3], queue[2]]))).toBe('a,b,d,c');
+  });
+
+  it('leaves the history and the playing track in place when reordering', () => {
+    const queue = [track('a'), track('b'), track('c')];
+    const out = reorderUpNext(queue, 2, []);
+    expect(ids(out)).toBe('a,b,c');
+    expect(out[2].videoId).toBe('c');
+  });
+
+  it('drops tracks dragged out of the up-next list', () => {
+    const queue = [track('a'), track('b'), track('c'), track('d')];
+    expect(ids(reorderUpNext(queue, 0, [queue[2]]))).toBe('a,c');
   });
 });

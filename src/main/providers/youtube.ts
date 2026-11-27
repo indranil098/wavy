@@ -4,6 +4,7 @@ import { widestThumb, upscaleThumb, type ThumbLike } from '../../shared/thumbs';
 import { pickKind, textOf, type FeedItem, type FeedSection } from '../../shared/feed';
 import { mintContentPot } from './poToken';
 import { storedCookie } from './auth';
+import { logError, mainLog } from '../log';
 
 // youtube.js (v18) requires a JS evaluator for deciphering stream URLs.
 (Platform.shim as { eval: unknown }).eval = async (data: { output: string }) =>
@@ -860,6 +861,135 @@ export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
     return albumTracks(client, playlistId);
   }
   return (await playlistPage(client, playlistId)).tracks;
+}
+
+/* ------------------------------------------------------------------ account */
+
+/** YouTube Music's Liked Music is just this playlist id. */
+const LIKED_PLAYLIST_ID = 'LM';
+
+/**
+ * The playlists saved in the signed-in user's YouTube Music library.
+ *
+ * `FEmusic_library_landing` is login-gated (Actions throws for a guest), so a
+ * signed-out caller gets an empty list rather than an exception — the Library
+ * tab simply has nothing to show. Continuations are followed with the same
+ * bounded guard the playlist reader uses.
+ */
+export async function getAccountPlaylists(): Promise<FeedItem[]> {
+  const client = await getClient();
+  if (!client.session.logged_in) {
+    mainLog('library', 'skipped: not signed in');
+    return [];
+  }
+  try {
+    /* The first page gives a SectionList whose `contents` is an ARRAY of
+       shelves. A continuation gives a single Grid/MusicShelf, so its `contents`
+       is that one object. Both are normalised to a list of shelves here — the
+       mismatch used to throw and throw away everything already parsed. */
+    type Shelf = { items?: RawRow[]; contents?: RawRow[] };
+    type LibraryPage = {
+      contents?: Shelf | Shelf[];
+      has_continuation?: boolean;
+      getContinuation?: () => Promise<unknown>;
+    };
+    const shelvesOf = (page: LibraryPage): Shelf[] => {
+      const c = page?.contents;
+      if (!c) return [];
+      if (Array.isArray(c)) return c;
+      return [c as Shelf];
+    };
+    let page = (await client.music.getLibrary()) as unknown as LibraryPage;
+    const out: FeedItem[] = [];
+    const seen = new Set<string>();
+    let guard = 0;
+    while (page && guard++ < 20) {
+      const lists = shelvesOf(page);
+      mainLog('library', `page ${guard}: ${lists.length} shelf(es)`);
+      for (const list of lists) {
+        const rows = list.items ?? list.contents ?? [];
+        mainLog('library', `  shelf has ${rows.length} row(s)`);
+        for (const raw of rows) {
+          const item = raw as RawRow & { subtitle?: unknown; description?: unknown };
+          const id = item.id;
+          const title = (textOf(item.title) || textOf(item.name)).trim();
+          if (!id || !title || seen.has(id)) continue;
+          seen.add(id);
+          const kind = pickKind({ type: undefined, item_type: item.item_type, id });
+          const thumbs = item.thumbnails ?? (Array.isArray(item.thumbnail) ? item.thumbnail : item.thumbnail?.contents);
+          const thumb = widestThumb(thumbs);
+          out.push({
+            id,
+            kind,
+            title,
+            subtitle: textOf(item.subtitle).split('•')[0].trim() || 'Playlist',
+            thumb
+          });
+        }
+      }
+      if (!page.has_continuation || typeof page.getContinuation !== 'function') break;
+      try {
+        page = (await page.getContinuation()) as LibraryPage;
+      } catch (err) {
+        logError('library', err);
+        break;
+      }
+    }
+    mainLog('library', `parsed ${out.length} playlist(s)`);
+    return out;
+  } catch (err) {
+    logError('library', err);
+    return [];
+  }
+}
+
+/**
+ * Write a like to the YouTube account, or take it back.
+ *
+ * This is the account-level rating endpoint (`like/like` · `like/removelike`),
+ * the only like write this version of youtubei.js exposes — there is no
+ * music-scoped rate call. Returns false when the write could not be made, so
+ * the caller can roll its optimistic UI back instead of lying.
+ */
+export async function setRemoteLike(videoId: string, liked: boolean): Promise<boolean> {
+  if (!videoId) return false;
+  const client = await getClient();
+  if (!client.session.logged_in) return false;
+  try {
+    if (liked) await client.interact.like(videoId);
+    else await client.interact.removeRating(videoId);
+    return true;
+  } catch (err) {
+    console.warn('[wavy] like write failed:', String(err).slice(0, 160));
+    return false;
+  }
+}
+
+/** The account's Liked Music, as playable tracks. Null when signed out. */
+export async function fetchLikedTracks(): Promise<Track[] | null> {
+  const client = await getClient();
+  if (!client.session.logged_in) return null;
+  try {
+    return await getPlaylistTracks(LIKED_PLAYLIST_ID);
+  } catch (err) {
+    console.warn('[wavy] liked songs read failed:', String(err).slice(0, 160));
+    return null;
+  }
+}
+
+/** Add one song to one of the user's playlists. */
+export async function addTrackToPlaylist(playlistId: string, videoId: string): Promise<boolean> {
+  if (!playlistId || !videoId) return false;
+  const client = await getClient();
+  if (!client.session.logged_in) return false;
+  try {
+    // the edit endpoint needs the bare playlist id, not the VL-prefixed browse id
+    await client.playlist.addVideos(playlistId.replace(/^VL/, ''), [videoId]);
+    return true;
+  } catch (err) {
+    console.warn('[wavy] playlist add failed:', String(err).slice(0, 160));
+    return false;
+  }
 }
 
 /** A whole album / playlist / artist page — the app's one collection endpoint. */
