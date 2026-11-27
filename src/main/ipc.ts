@@ -1,22 +1,90 @@
-import electron from 'electron';
-const { ipcMain, BrowserWindow, net } = electron;
-import { search } from './providers/youtube';
+import { ipcMain, BrowserWindow, net } from 'electron';
 import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
 import { loadLibrary, getLibrary, patchLibrary } from './library';
-import { openAuthWindow, signOut, storedAccount, isAuthed } from './providers/auth';
-import { getHomeFeed, getPlaylistTracks, isSignedIn, getSearchSuggestions } from './providers/youtube';
-import type { LyricLine, Track } from '../shared/types';
+import {
+  openAuthWindow,
+  signOut,
+  storedAccount,
+  storedCookie,
+  saveAccount,
+  clearStoredAuth,
+  refreshStoredCookie
+} from './providers/auth';
+import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, resetFeedSession, searchEverything } from './providers/youtube';
+import { runAnalysis, getAnalysis } from './analysis/analyzer';
+import type { Track } from '../shared/types';
+import type { FeedSection } from '../shared/feed';
+
+/** Background analysis downloads must never hang the automix gate. */
+const OPUS_FETCH_TIMEOUT_MS = 20_000;
 
 export function registerIpc() {
-  ipcMain.handle('wavy:auth:status', () => ({ authed: isAuthed(), account: storedAccount() ?? null }));
+  /**
+   * Session probing is expensive (a fresh Innertube per call) and every renderer
+   * reload asks. Cache the verdict briefly, and never wipe the stored bundle on
+   * a single negative — a transient network blip used to sign the user out.
+   * Three consecutive negatives is a genuinely dead session.
+   */
+  let sessionCache: { ok: boolean; ts: number } | null = null;
+  let invalidStrikes = 0;
+  const SESSION_TTL = 5 * 60 * 1000;
+
+  ipcMain.handle('wavy:auth:status', async () => {
+    const { isSessionValid } = await import('./providers/youtube');
+    // A captured bundle outlives the Google session inside it. Prefer the live
+    // partition (cookies rotate server-side), then fall back to the stored blob.
+    const live = await refreshStoredCookie().catch(() => null);
+    const cookie = live ?? storedCookie();
+    if (!cookie) {
+      invalidStrikes = 0;
+      sessionCache = null;
+      return { authed: false, account: null };
+    }
+    if (!sessionCache || Date.now() - sessionCache.ts > SESSION_TTL) {
+      const ok = await isSessionValid(cookie).catch(() => false);
+      sessionCache = { ok, ts: Date.now() };
+      if (ok) {
+        invalidStrikes = 0;
+      } else {
+        invalidStrikes++;
+        if (invalidStrikes >= 3) {
+          console.warn('[wavy] session invalid 3× — clearing stored auth');
+          clearStoredAuth();
+          sessionCache = null;
+          invalidStrikes = 0;
+          return { authed: false, account: null };
+        }
+        // tolerate the failure: trust the stored bundle until proven dead
+      }
+    } else if (sessionCache.ok) {
+      invalidStrikes = 0;
+    }
+    let account = storedAccount() ?? null;
+    if (!account) {
+      try {
+        const { getClientAccountInfo } = await import('./providers/youtube');
+        account = await getClientAccountInfo();
+        saveAccount(account);
+      } catch {
+        account = null;
+      }
+    }
+    return { authed: true, account };
+  });
 
   ipcMain.handle('wavy:auth:connect', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     const done = await new Promise<boolean>((resolve) => {
       void openAuthWindow((ok) => resolve(ok));
     });
+    // a fresh session invalidates any cached probe verdict
+    sessionCache = null;
+    invalidStrikes = 0;
+    // the feed is account-scoped — drop the paged session and the cache
+    feedCache = null;
+    resetFeedSession();
     // after cookies are captured, pull the account profile through YouTube Music
     let account: { name: string; email: string; thumb: string } | null = null;
     try {
@@ -25,6 +93,7 @@ export function registerIpc() {
     } catch {
       account = null;
     }
+    saveAccount(account);
     if (done) void win?.webContents.send('wavy:auth-changed', { authed: true, account });
     return { authed: done, account };
   });
@@ -35,12 +104,98 @@ export function registerIpc() {
     return { authed: false, account: null };
   });
 
-  ipcMain.handle('wavy:homefeed', () => getHomeFeed());
+  // home feed cache — the renderer reloads / re-mounts often and the feed is a
+  // multi-second crawl; 5 minutes keyed by auth state keeps it instant. The
+  // paged session (continuations, dedupe) lives in main across calls.
+  let feedCache: { key: string; sections: FeedSection[]; ts: number } | null = null;
+  const FEED_TTL = 5 * 60 * 1000;
+
+  async function fetchFeedCached(): Promise<FeedSection[]> {
+    const key = isSignedIn() ? 'authed' : 'anon';
+    if (feedCache && feedCache.key === key && Date.now() - feedCache.ts < FEED_TTL) {
+      return feedCache.sections;
+    }
+    resetFeedSession();
+    const page = await fetchHomePage();
+    feedCache = { key, sections: page.shelves, ts: Date.now() };
+    return page.shelves;
+  }
+
+  ipcMain.handle('wavy:homefeed', () => fetchFeedCached());
+  ipcMain.handle('wavy:homefeed:more', () => fetchHomeMore());
+  ipcMain.handle('wavy:homefeed:refresh', async () => {
+    feedCache = null;
+    resetFeedSession();
+    const page = await fetchHomePage();
+    feedCache = { key: isSignedIn() ? 'authed' : 'anon', sections: page.shelves, ts: Date.now() };
+    return page.shelves;
+  });
   ipcMain.handle('wavy:suggestions', (_e, q: string) => getSearchSuggestions(String(q ?? '')));
   ipcMain.handle('wavy:playlist', (_e, playlistId: string) => getPlaylistTracks(String(playlistId ?? '')));
+  // album / playlist / artist page in one shape — the renderer never guesses
+  ipcMain.handle('wavy:collection', (_e, id: string) => getCollectionPage(String(id ?? '')));
 
 
-  ipcMain.handle('wavy:search', (_e, query: string) => search(String(query ?? '').trim()));
+  ipcMain.handle('wavy:search', (_e, query: string) => searchEverything(String(query ?? '').trim()));
+  ipcMain.handle('wavy:radio', (_e, videoId: string) => fetchRadio(String(videoId ?? '')));
+
+  // downloads the small YouTube opus stream bytes for [videoId] (3-5 MB) —
+  // never the lossless file (15-30 MB) the user is hearing, and never an
+  // alternate source: Monochrome throttles bursts with 429. Analysis is
+  // best-effort, so the whole fetch is bounded and force-re-resolves once.
+  ipcMain.handle('wavy:opus-bytes', async (_e, videoId: string) => {
+    const id = String(videoId ?? '');
+    const { getStream } = await import('./providers/youtube');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // force on retry: a cached URL may be stale (QUIC errors, expired sig)
+      const stream = await getStream(id, attempt > 0).catch(() => null);
+      if (!stream?.url) continue;
+      // a cached entry may point at an alternate source — analysis wants the
+      // YouTube stream, which is what getStream resolves when uncached
+      const host = (() => {
+        try {
+          return new URL(stream.url).host;
+        } catch {
+          return '';
+        }
+      })();
+      if (/monochrome|saavncdn/.test(host)) {
+        console.log(`[wavy] opus-bytes ${id}: skipping ${host}`);
+        continue;
+      }
+      try {
+        const res = await net.fetch(stream.url, { signal: AbortSignal.timeout(OPUS_FETCH_TIMEOUT_MS) });
+        if (!res.ok) {
+          console.warn(`[wavy] opus-bytes ${id} attempt ${attempt + 1}: HTTP ${res.status}`);
+          continue;
+        }
+        return await res.arrayBuffer();
+      } catch (err) {
+        console.warn(
+          `[wavy] opus-bytes ${id} attempt ${attempt + 1} failed:`,
+          String(err).slice(0, 120)
+        );
+      }
+    }
+    return null;
+  });
+
+  // automix analysis: the renderer decodes (Chromium handles every codec) and
+  // ships mono PCM; the analysis runs in a worker so main keeps serving audio
+  // (cached to disk so it's a one-time cost per videoId)
+  ipcMain.handle(
+    'wavy:analysis',
+    async (
+      _e,
+      input: { videoId: string; pcm: Float32Array; sampleRate: number; durationSec?: number }
+    ) => {
+      const pcm = Float32Array.from(input.pcm ?? []);
+      if (!pcm.length || !input.sampleRate) return null;
+      const dur = input.durationSec ?? pcm.length / input.sampleRate;
+      return runAnalysis(String(input.videoId ?? ''), pcm, input.sampleRate, dur);
+    }
+  );
+  ipcMain.handle('wavy:analysis:get', (_e, videoId: string) => getAnalysis(String(videoId ?? '')));
 
   ipcMain.handle(
     'wavy:resolve',
@@ -85,25 +240,40 @@ export function registerIpc() {
   );
 
   // CORS-proof image bytes for canvas color extraction — proxied through main
+  // (re-insertion LRU: clearing wholesale used to evict the art on screen)
   const imgCache = new Map<string, string>();
+  const IMG_CACHE_CAP = 200;
   ipcMain.handle('wavy:imgdata', async (_e, url: string) => {
     const hit = imgCache.get(url);
-    if (hit) return hit;
+    if (hit) {
+      imgCache.delete(url);
+      imgCache.set(url, hit);
+      return hit;
+    }
     const res = await net.fetch(url);
     if (!res.ok) throw new Error(`imgdata ${res.status}`);
     const ct = res.headers.get('content-type') ?? 'image/jpeg';
     const buf = Buffer.from(await res.arrayBuffer());
     const dataUrl = `data:${ct};base64,${buf.toString('base64')}`;
-    if (imgCache.size > 80) imgCache.clear();
     imgCache.set(url, dataUrl);
+    while (imgCache.size > IMG_CACHE_CAP) {
+      const oldest = imgCache.keys().next().value;
+      if (oldest === undefined) break;
+      imgCache.delete(oldest);
+    }
     return dataUrl;
   });
 
   ipcMain.on('wavy:window', (e, action: string) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win) return;
-    if (action === 'minimize') win.minimize();
-    else if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
-    else if (action === 'close') win.close();
+    if (action === 'minimize') {
+      win.minimize();
+    } else if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+    } else if (action === 'close') {
+      win.close();
+    }
   });
 }

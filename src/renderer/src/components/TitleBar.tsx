@@ -1,14 +1,15 @@
 import { Icon } from './Icons';
 import { TitleBarAccountButton } from './Account';
 
-export function TitleBar() {
+/**
+ * No titlebar row — the window controls and account float over the content
+ * (Mochy-style), freeing the top edge for the actual page. The pill behind
+ * them is the drag surface; the buttons opt out of dragging.
+ */
+export function TopCluster() {
   return (
-    <header className="titlebar">
-      <div className="titlebar-left">
-        <span className="logo-dot" />
-        <span className="logo-text">wavy</span>
-      </div>
-      <div className="titlebar-controls">
+    <>
+      <div className="top-cluster" role="toolbar" aria-label="Window">
         <TitleBarAccountButton />
         <button
           className="win-btn"
@@ -20,7 +21,8 @@ export function TitleBar() {
         <button
           className="win-btn"
           aria-label="Maximize"
-          onDoubleClick={() => window.wavy.window('maximize')}
+          // a double-click fires click twice before dblclick — all three used to
+          // toggle, so a double-click left the window unmoved
           onClick={() => window.wavy.window('maximize')}
         >
           <Icon name="maximize" size={12} />
@@ -33,6 +35,9 @@ export function TitleBar() {
           <Icon name="close" size={13} />
         </button>
       </div>
-    </header>
+      {/* slim drag strip between the sidebar and the cluster — content can
+          still be clicked through the rest of the top edge */}
+      <div className="drag-strip" aria-hidden="true" />
+    </>
   );
 }

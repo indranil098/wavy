@@ -1,11 +1,12 @@
-import electron from 'electron';
+import { BrowserWindow, session, safeStorage, app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserWindowType } from '../types';
 
-const { BrowserWindow, session, safeStorage, app } = electron;
-
-const AUTH_PARTITION = 'wavy-auth';
+// Must be a persistent partition: Google rotates its session cookies
+// (SAPISIDTS/PSIDTS), so an in-memory partition loses the live session on every
+// restart and the stored cookie bundle goes stale within hours.
+const AUTH_PARTITION = 'persist:wavy-auth';
 const COOKIE_DOMAINS = ['.google.com', '.youtube.com', 'music.youtube.com', 'accounts.google.com', 'www.youtube.com'];
 
 interface StoredAuth {
@@ -47,8 +48,13 @@ function cookieHeaderFor(cookies: Electron.Cookie[]): string {
 }
 
 function filterAuthCookies(all: Electron.Cookie[]): Electron.Cookie[] {
+  // The same names exist on .google.com and .youtube.com with different values.
+  // Prefer the youtube.com copies — SAPISID belongs to the session YouTube
+  // actually validates.
+  const rank = (c: Electron.Cookie) => (c.domain === '.youtube.com' ? 0 : 1);
+  const sorted = [...all].sort((a, b) => rank(a) - rank(b));
   const seen = new Set<string>();
-  return all.filter((c) => {
+  return sorted.filter((c) => {
     if (!COOKIE_DOMAINS.some((d) => c.domain === d || c.domain?.endsWith(d))) return false;
     if (seen.has(c.name)) return false;
     seen.add(c.name);
@@ -78,8 +84,36 @@ export function storedAccount(): StoredAuth['account'] | undefined {
   return data.account;
 }
 
+/** Persist the profile alongside the cookie bundle so it survives restarts. */
+export function saveAccount(account: StoredAuth['account'] | null): void {
+  if (!account) return;
+  data.account = account;
+  save();
+}
+
 export function isAuthed(): boolean {
   return !!storedCookie();
+}
+
+/** Drop the stored bundle without touching the live partition cookies. */
+export function clearStoredAuth(): void {
+  data = {};
+  save();
+}
+
+/**
+ * Re-capture the bundle from the persistent partition. Google rotates its
+ * session cookies, so a bundle captured at sign-in time goes stale while the
+ * browser partition itself is still signed in.
+ */
+export async function refreshStoredCookie(): Promise<string | null> {
+  const cookie = await captureCookies();
+  if (!cookie) return null;
+  if (safeStorage.isEncryptionAvailable()) {
+    data.enc = safeStorage.encryptString(cookie).toString('base64');
+    save();
+  }
+  return cookie;
 }
 
 /**

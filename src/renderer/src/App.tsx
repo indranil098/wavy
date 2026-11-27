@@ -1,32 +1,137 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { useStore } from './store';
-import { TitleBar } from './components/TitleBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ProgressiveBlur } from './components/ProgressiveBlur';
+import { TopCluster } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Home } from './components/Home';
 import { Search } from './components/Search';
-import { Queue } from './components/Queue';
 import { Library } from './components/Library';
 import { Settings } from './components/Settings';
+import { Collection } from './components/Collection';
 import { Player } from './components/Player';
+import { ShortcutSheet } from './components/ShortcutSheet';
+import { ContextMenuHost } from './components/ContextMenu';
 
+/** remembers the last audible volume across a mute, for M to restore it */
+let lastAudibleVolume = 0.8;
+
+// The blur preference lives on the root class so every surface opts out together.
 export default function App() {
   const view = useStore((s) => s.view);
+  const motionSpeed = useStore((s) => s.motionSpeed);
+  const blurEffects = useStore((s) => s.blurEffects);
+  const hasQueue = useStore((s) => s.queue.length > 0);
+  const expanded = useStore((s) => s.expanded);
+  const viewRef = useRef<HTMLDivElement>(null);
 
-  // Global keyboard controls
+  // every view change starts at the top — scrolling Home then opening Search
+  // used to land you mid-page with the hero above the fold
+  useEffect(() => {
+    viewRef.current?.scrollTo(0, 0);
+  }, [view]);
+
+  // Global keyboard controls. Text fields own every key; a focused button owns
+  // Space/Enter only, so shortcuts keep working after clicking a card.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
+      if (e.defaultPrevented) return; // a local handler already claimed this key
+      const t = e.target instanceof Element ? e.target : null;
+      const tag = t?.tagName ?? '';
+      const typing =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (t instanceof HTMLElement && t.isContentEditable);
       const s = useStore.getState();
+
+      // the shortcut sheet is modal: Escape or ? closes it, nothing else leaks
+      if (s.shortcutsOpen) {
+        if (e.key === 'Escape' || e.key === '?') {
+          e.preventDefault();
+          s.setShortcutsOpen(false);
+        }
+        return;
+      }
+      if (typing) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      const isButton = tag === 'BUTTON' || !!t?.closest('[role="button"]');
+
+      if (e.key === '?' && !mod) {
+        e.preventDefault();
+        s.setShortcutsOpen(true);
+        return;
+      }
+
+      if (e.key === '/' || (mod && e.key.toLowerCase() === 'f')) {
+        e.preventDefault();
+        if (s.expanded) s.setExpanded(false);
+        s.setView('search');
+        // wait for the Search view to mount before focusing its input
+        window.setTimeout(() => {
+          const input = document.querySelector<HTMLInputElement>('.search-pill input');
+          input?.focus();
+          input?.select();
+        }, 60);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (s.expanded) {
+          s.setExpanded(false);
+        } else if (s.view === 'collection') {
+          s.goBack();
+        }
+        return;
+      }
+
+      // a focused button reacts to Space/Enter on its own; don't double-fire
+      if (isButton && (e.code === 'Space' || e.key === 'Enter')) return;
+
       if (e.code === 'Space') {
         e.preventDefault();
-        s.toggle();
-      } else if (e.key === 'ArrowRight') {
-        s.seek(Math.min(s.time + 5, s.duration || s.time + 5));
-      } else if (e.key === 'ArrowLeft') {
-        s.seek(Math.max(s.time - 5, 0));
-      } else if (e.key === 'Escape' && s.expanded) {
-        s.setExpanded(false);
+        if (!e.repeat) s.toggle();
+      } else if (mod && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        if (e.key === 'ArrowRight') s.next();
+        else s.prev();
+      } else if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const step = e.key === 'ArrowUp' ? 0.05 : -0.05;
+        s.setVolume(Math.min(1, Math.max(0, s.volume + step)));
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        // arrows scroll the view when it can scroll; only then do they seek
+        const el = document.querySelector<HTMLElement>('.view');
+        if (el && el.scrollHeight > el.clientHeight + 4) return;
+        e.preventDefault();
+        if (e.key === 'ArrowRight') {
+          s.seek(Math.min(s.time + 5, s.duration || s.time + 5));
+        } else {
+          s.seek(Math.max(s.time - 5, 0));
+        }
+      } else if (!e.repeat && !mod && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        if (s.volume > 0) {
+          lastAudibleVolume = s.volume;
+          s.setVolume(0);
+        } else {
+          s.setVolume(lastAudibleVolume || 0.8);
+        }
+      } else if (!e.repeat && !mod && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        s.toggleLike();
+      } else if (!e.repeat && !mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        s.toggleShuffle();
+      } else if (!e.repeat && !mod && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        s.cycleRepeat();
+      } else if (!e.repeat && !mod && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        // the queue is a sheet over the player now, not a page of its own
+        window.dispatchEvent(new Event('wavy:toggle-queue'));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -34,20 +139,44 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app">
-      <TitleBar />
-      <div className="app-body">
-        <Sidebar />
-        <main className="view">
-          {view === 'home' && <Home />}
-          {view === 'search' && <Search />}
-          {view === 'queue' && <Queue />}
-          {view === 'library' && <Library />}
-          {view === 'settings' && <Settings />}
-        </main>
+    // Mochy motion: one spring vocabulary for the whole app — soft, gliding,
+    // never stiff. The speed setting replays the same trajectory faster
+    // (stiffness ×s², damping ×s), so 2× is butter at double pace.
+    <MotionConfig
+      transition={{
+        type: 'spring',
+        damping: 20 * motionSpeed,
+        stiffness: Math.round(240 * motionSpeed * motionSpeed),
+        mass: 0.9
+      }}
+      reducedMotion="user"
+    >
+      {/* is-player-full: drag regions (sidebar rail, drag strip) must not pierce
+          the expanded player — Electron app-regions ignore z-order, so a drag
+          surface underneath eats clicks on player controls */}
+      <div className={`app${expanded ? ' is-player-full' : ''}${blurEffects ? '' : ' no-blur'}`}>
+        <ErrorBoundary>
+          <TopCluster />
+          <div className="app-body">
+            <Sidebar />
+            <main className="view-wrap">
+              <div className={`view${view === 'home' ? ' is-home' : ''}`} ref={viewRef}>
+                {view === 'home' && <Home />}
+                {view === 'search' && <Search />}
+                {view === 'library' && <Library />}
+                {view === 'settings' && <Settings />}
+                {view === 'collection' && <Collection />}
+              </div>
+              {/* real progressive blur — six feathered backdrop bands */}
+              {hasQueue && <ProgressiveBlur edge="bottom" height={120} />}
+            </main>
+          </div>
+          {/* single always-mounted player — two presentation states, no morph races */}
+          <Player />
+          <ShortcutSheet />
+          <ContextMenuHost />
+        </ErrorBoundary>
       </div>
-      {/* single always-mounted player — two presentation states, no morph races */}
-      <Player />
-    </div>
+    </MotionConfig>
   );
 }

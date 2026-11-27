@@ -1,25 +1,59 @@
 import { create } from 'zustand';
 import type { Track, QualityInfo, LyricLine } from '../../shared/types';
+import { extendStation } from '../../shared/queueBuilder';
+import { appendToQueue, insertNext, jump, type QueueTrack } from './queue/userQueue';
+import type { FeedItem, FeedSection } from '../../shared/feed';
 import type { AuthAccount } from '../../shared/account';
+import { AutoDJ, type TransitionMode } from './audio/autodj';
+import { audio, backDeck, decks, flipFront, isFront, restoreFrontMix, resumeAudio, setUserVolume } from './audio/decks';
 
-export interface FeedItem {
-  id: string;
-  kind: 'song' | 'playlist';
-  title: string;
-  subtitle: string;
-  thumb?: string;
-}
-export interface FeedSection {
-  title: string;
-  items: FeedItem[];
-}
+export type { FeedItem, FeedSection } from '../../shared/feed';
 
-export const audio = new Audio();
+/** The user's volume, applied through the decks module (no Web Audio). */
+export function setGlobalVolume(v: number): void {
+  setUserVolume(v);
+}
+export { audio };
+
 let suggestToken = 0;
+// one owner at a time for the home feed — concurrent fetches used to
+// double-blank the shelf and let the loser's stale write win
+let feedToken = 0;
+// lyrics belong to one track at a time — an automix blend swaps the track
+// without a resolve, and a slow answer for the previous song must not land
+let lyricsToken = 0;
 
 // restore persisted volume
 const initialVolume = Math.min(1, Math.max(0, Number(localStorage.getItem('wavy-volume') ?? 0.8)));
-audio.volume = initialVolume;
+
+// recent searches are local and tiny — restored once, then kept in sync
+function readSearchHistory(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem('wavy-search-history') ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is string => typeof x === 'string' && x.trim() !== '').slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+function persistSearchHistory(history: string[]): void {
+  try {
+    localStorage.setItem('wavy-search-history', JSON.stringify(history));
+  } catch {
+    // storage full/blocked — history is a convenience, never a hard failure
+  }
+}
+// both transitions are off until the listener turns one on
+const initialTransitionMode: TransitionMode = (() => {
+  const raw = localStorage.getItem('wavy-transition');
+  return raw === 'crossfade' || raw === 'automix' ? raw : 'off';
+})();
+const initialCrossfadeSec = (() => {
+  const v = Math.round(Number(localStorage.getItem('wavy-crossfade') ?? 6));
+  return Number.isFinite(v) ? Math.min(20, Math.max(0, v)) : 6;
+})();
+setUserVolume(initialVolume);
 
 export interface LyricProviderMeta {
   id: string;
@@ -28,8 +62,58 @@ export interface LyricProviderMeta {
   note?: string;
 }
 
+export interface CollectionState {
+  kind: 'album' | 'playlist' | 'artist';
+  id: string;
+  title: string;
+  subtitle?: string;
+  /** artist bio / playlist blurb, when YouTube sends one */
+  description?: string;
+  thumb?: string;
+  /** wide artist header art, used only by the artist hero */
+  banner?: string;
+  /** monthly listeners or subscriber count on an artist page */
+  audience?: string;
+  tracks: Track[];
+  /** "More by …" / "Fans might like" carousels under the track list */
+  sections: FeedSection[];
+  loading: boolean;
+  error?: string;
+}
+
+export type View = 'home' | 'search' | 'library' | 'settings' | 'collection';
+
+/** One step of the back stack: the page and collection to restore. */
+interface CollectionHistoryEntry {
+  view: View;
+  collection: CollectionState | null;
+}
+
+export interface SearchItem {
+  id: string;
+  kind: 'song' | 'album' | 'artist' | 'playlist';
+  title: string;
+  subtitle: string;
+  thumb?: string;
+  author?: string;
+  authorId?: string;
+  duration?: number;
+  album?: string;
+  albumId?: string;
+}
+
+export interface SearchResults {
+  top: SearchItem[];
+  songs: SearchItem[];
+  albums: SearchItem[];
+  artists: SearchItem[];
+  playlists: SearchItem[];
+}
+
+const EMPTY_RESULTS: SearchResults = { top: [], songs: [], albums: [], artists: [], playlists: [] };
+
 interface PlayerStore {
-  queue: Track[];
+  queue: QueueTrack[];
   index: number;
   playing: boolean;
   loading: boolean;
@@ -40,7 +124,15 @@ interface PlayerStore {
   volume: number;
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
+  /** Off by default; the listener picks a transition in Settings. */
+  transitionMode: TransitionMode;
+  /** Crossfade length in seconds, 0–20. */
+  crossfadeSec: number;
+  setTransitionMode: (m: TransitionMode) => void;
+  setCrossfadeSec: (s: number) => void;
   likes: Record<string, boolean>;
+  /** Full records for liked songs, newest first. */
+  likedTracks: Track[];
   lyrics: LyricLine[];
   lyricsState: 'idle' | 'loading' | 'ready' | 'none';
   lyricsProvider: string;
@@ -50,26 +142,73 @@ interface PlayerStore {
   auth: { authed: boolean; account: AuthAccount | null };
   homeFeed: FeedSection[];
   homeState: 'idle' | 'loading' | 'ready';
+  /** BitChord feed: later shelves load as a sentinel nears the bottom */
+  feedHasMore: boolean;
+  feedLoadingMore: boolean;
+  feedMoreError: boolean;
   suggestions: string[];
   suggestionsOpen: boolean;
   streamSource: string;
-  view: 'home' | 'search' | 'queue' | 'library' | 'settings';
+  /** Mochy rule: animation speed is a user setting (×0.5 – ×2) */
+  motionSpeed: number;
+  /** Decorative blur (glass, artwork blur-up, dial glow). Off for max scroll smoothness. */
+  blurEffects: boolean;
+  view: View;
+  /** the view to return to when leaving a collection page */
+  prevView: View;
+  collection: CollectionState | null;
+  /** every album/playlist/artist opened, so Back walks the real path */
+  history: CollectionHistoryEntry[];
+  /** the seed the running radio was built from — one station per seed */
+  radioSeed: string | null;
+  /** The station came back empty — stop asking until the next song starts one. */
+  radioEmpty: boolean;
+  /** Autoplay: extend the queue with the radio when it runs low. On by default. */
+  autoplay: boolean;
+  setAutoplay: (v: boolean) => void;
+  /** What the queue was started from, shown as "Playing from …" in Up next. */
+  queueSource: string | null;
+  radioLoading: boolean;
   query: string;
-  results: Track[];
+  results: SearchResults;
   searching: boolean;
+  /** last few searches, newest first — the Search page's empty state */
+  searchHistory: string[];
+  rememberSearch: (q: string) => void;
+  clearSearchHistory: () => void;
+  /** the keyboard-shortcut sheet, opened with ? or from the sidebar */
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (v: boolean) => void;
   error?: string;
   setLyricsProvider: (p: string) => void;
   playFromQueue: (i: number) => void;
+  playNext: (track: Track) => void;
+  addToQueue: (track: Track) => void;
   removeFromQueue: (i: number) => void;
   clearUpNext: () => void;
   playRecents: (i: number) => void;
+  clearRecents: () => void;
   suggest: (q: string) => void;
   closeSuggestions: () => void;
-  openPlaylist: (id: string, title?: string) => Promise<void>;
+  openCollection: (item: FeedItem) => void;
+  /** Retry a collection page that failed without losing the page frame. */
+  refreshCollection: () => void;
+  /** Walk one step back: the album you came from, the artist before that, … */
+  goBack: () => void;
+  playCollection: (shuffle?: boolean) => void;
+  /** Play/open a card's collection without navigating to it first. */
+  playCollectionItem: (item: FeedItem, mode?: 'play' | 'shuffle' | 'radio') => Promise<void>;
+  loadMoreFeed: () => void;
+  startRadio: (seed: Track) => void;
+  /** Append the next batch of the station. Resolves true when it grew the queue. [reseeded] guards the one roll-forward when a seed's mix is exhausted. */
+  refillStation: (reseeded?: boolean, force?: boolean) => Promise<boolean>;
   playFeedSong: (item: FeedItem) => void;
+  refreshHome: () => void;
   setAuth: (a: { authed: boolean; account: AuthAccount | null }) => void;
   setStreamSource: (s: string) => void;
-  play: (queue: Track[], index: number) => void;
+  setMotionSpeed: (v: number) => void;
+  setBlurEffects: (v: boolean) => void;
+  play: (queue: Track[], index: number, source?: string | null) => void;
   toggle: () => void;
   next: () => void;
   prev: () => void;
@@ -78,14 +217,168 @@ interface PlayerStore {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   toggleLike: () => void;
+  /** like/unlike any track, not just the one playing (track menus) */
+  toggleLikeTrack: (track: Track) => void;
   setExpanded: (v: boolean) => void;
   setView: (v: PlayerStore['view']) => void;
   setQuery: (q: string) => void;
   doSearch: (q: string) => Promise<void>;
 }
 
+/**
+ * Fetch the home feed with a hard timeout and single-owner semantics, so
+ * `homeState` can never stick on 'loading' and a slower stale fetch can never
+ * clobber a newer one.
+ */
+async function fetchHomeFeed(refresh = false): Promise<void> {
+  const token = ++feedToken;
+  useStore.setState({ homeState: 'loading', homeFeed: [], feedHasMore: false, feedMoreError: false });
+  try {
+    const req = refresh ? window.wavy.homefeedRefresh() : window.wavy.homefeed();
+    const sections = await Promise.race([
+      req,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('feed timeout')), 12000))
+    ]);
+    if (token !== feedToken) return; // a newer fetch owns the feed state
+    useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready', feedHasMore: true });
+  } catch (err) {
+    if (token !== feedToken) return;
+    console.error('[wavy] home feed failed:', String(err).slice(0, 120));
+    // keep any feed we already have; surface the failure on Home
+    useStore.setState((s) => ({
+      homeState: 'ready',
+      feedHasMore: false,
+      error: s.homeFeed.length ? undefined : 'The home feed failed to load'
+    }));
+  }
+}
+
+/** Lyrics for exactly one track — the newest request owns the store. */
+function fetchLyrics(track: Track): void {
+  const token = ++lyricsToken;
+  useStore.setState({ lyrics: [], lyricsState: 'loading' });
+  void window.wavy
+    .lyrics({
+      videoId: track.videoId,
+      title: track.title,
+      author: track.author,
+      album: track.album,
+      duration: track.duration,
+      provider: useStore.getState().lyricsProvider
+    })
+    .then((lines) => {
+      if (token !== lyricsToken) return; // a newer track already took over
+      useStore.setState({ lyrics: lines ?? [], lyricsState: lines?.length ? 'ready' : 'none' });
+    })
+    .catch(() => {
+      if (token !== lyricsToken) return;
+      useStore.setState({ lyricsState: 'none' });
+    });
+}
+
+/**
+ * YTM-style rolling queue: as you play (and skip) forward, the tail is kept
+ * at least this deep — when fewer upcoming tracks than this remain, the
+ * station refills so new songs keep appearing at the bottom of Up next.
+ */
+const AUTOPLAY_KEEP = 3;
+
+/** Fire-and-forget tail top-up, called on every track start. */
+function ensureUpcoming(current?: Track): void {
+  const s = useStore.getState();
+  if (!s.autoplay || s.radioLoading) return;
+  // A station that ran dry must not mute autoplay for the rest of the
+  // session: the track now playing seeds a fresh mix, as on YouTube Music.
+  if (s.radioEmpty) {
+    if (!current || current.videoId === s.radioSeed) return;
+    useStore.setState({ radioEmpty: false, radioSeed: current.videoId });
+  }
+  if (s.queue.length - s.index - 1 >= AUTOPLAY_KEEP) return;
+  void useStore.getState().refillStation();
+}
+
+// one collection page load at a time — a slow album must never paint over the
+// artist page the listener opened next
+let collectionToken = 0;
+
+/**
+ * Album/playlist/artist pages are immutable for a session and cost a round
+ * trip; hover prefetch warms this, so opening a card is instant. Ten minutes
+ * is short enough that a saved playlist still refreshes within a sitting.
+ */
+const COLLECTION_TTL = 10 * 60_000;
+type CollectionPage = Awaited<ReturnType<typeof window.wavy.collection>>;
+const collectionCache = new Map<string, { page: CollectionPage; at: number }>();
+const collectionInflight = new Map<string, Promise<CollectionPage>>();
+
+function loadCollectionPage(id: string, force = false): Promise<CollectionPage> {
+  const hit = collectionCache.get(id);
+  if (!force && hit && Date.now() - hit.at < COLLECTION_TTL) return Promise.resolve(hit.page);
+  const flying = collectionInflight.get(id);
+  if (!force && flying) return flying;
+  const request = window.wavy
+    .collection(id)
+    .then((page) => {
+      collectionCache.set(id, { page, at: Date.now() });
+      return page;
+    })
+    .finally(() => collectionInflight.delete(id));
+  collectionInflight.set(id, request);
+  return request;
+}
+
+/** Warm a page from a hover/focus — never throws into the UI. */
+export function prefetchCollection(id: string): void {
+  if (!id) return;
+  void loadCollectionPage(id).catch(() => {});
+}
+
+/** Fetch the current collection's full page into its already-painted frame. */
+function fetchCollection(id: string, force = false): void {
+  const token = ++collectionToken;
+  loadCollectionPage(id, force)
+    .then((page) => {
+      if (token !== collectionToken) return;
+      useStore.setState((s) => {
+        if (!s.collection || s.collection.id !== id) return {};
+        return {
+          collection: {
+            ...s.collection,
+            kind: page.kind,
+            title: page.title || s.collection.title,
+            subtitle: page.subtitle || s.collection.subtitle,
+            description: page.description,
+            thumb: page.thumb ?? s.collection.thumb,
+            banner: page.banner ?? s.collection.banner,
+            audience: page.audience,
+            tracks: page.tracks ?? [],
+            sections: page.sections ?? [],
+            loading: false,
+            error: undefined
+          }
+        };
+      });
+    })
+    .catch((err) => {
+      if (token !== collectionToken) return;
+      useStore.setState((s) => {
+        if (!s.collection || s.collection.id !== id) return {};
+        return {
+          collection: {
+            ...s.collection,
+            loading: false,
+            error: `Couldn't load this ${s.collection.kind}: ${String(err).slice(0, 120)}`
+          }
+        };
+      });
+    });
+}
+
 async function load(track: Track) {
-  useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0, lyrics: [], lyricsState: 'loading' });
+  // A new track supersedes any armed/running blend before the async resolve.
+  autodj.stop();
+  useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0, lyrics: [], lyricsState: 'loading', error: undefined });
+  ensureUpcoming(track);
   try {
     const info = await window.wavy.resolve({
       videoId: track.videoId,
@@ -95,6 +388,21 @@ async function load(track: Track) {
       album: track.album,
       duration: track.duration
     });
+    // resolve returns null when every source failed — setting the src anyway
+    // used to throw a TypeError inside the catch and surface a raw crash
+    if (!info) {
+      audio.removeAttribute('src');
+      audio.load();
+      useStore.setState({ loading: false, lyricsState: 'none', error: 'Track unavailable — no source could be resolved' });
+      return;
+    }
+    // A blend that ended with the front deck's mix volume at 0 left the next
+    // track decoding and "playing" in total silence, unfixable by the volume
+    // slider. Every user-initiated load starts from the audible invariant.
+    // Also the first gesture that may build the Web Audio graph (the EQ and
+    // filter chain are what make a DJ transition possible).
+    resumeAudio();
+    restoreFrontMix();
     audio.src = `wavy-stream://s/${track.videoId}`;
     await audio.play();
     useStore.setState({ loading: false, quality: info.quality });
@@ -111,40 +419,27 @@ async function load(track: Track) {
       });
     }
 
-    // lyrics — fetched after playback starts so they never block music
-    void window.wavy
-      .lyrics({
-        videoId: track.videoId,
-        title: track.title,
-        author: track.author,
-        album: track.album,
-        duration: track.duration,
-        provider: useStore.getState().lyricsProvider
-      })
-      .then((lines) => {
-        const cur = useStore.getState();
-        if (cur.queue[cur.index]?.videoId !== track.videoId) return; // user moved on
-        useStore.setState({ lyrics: lines ?? [], lyricsState: lines?.length ? 'ready' : 'none' });
-      })
-      .catch(() => useStore.setState({ lyricsState: 'none' }));
-
-    // System media controls (works via MediaSession in Chromium/Electron)
-    if ('mediaSession' in navigator && track.thumb) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.title,
-        artist: track.author,
-        album: track.album ?? undefined,
-        artwork: [{ src: track.thumb, sizes: '640x640' }]
-      });
-      navigator.mediaSession.setActionHandler('play', () => useStore.getState().toggle());
-      navigator.mediaSession.setActionHandler('pause', () => useStore.getState().toggle());
-      navigator.mediaSession.setActionHandler('nexttrack', () => useStore.getState().next());
-      navigator.mediaSession.setActionHandler('previoustrack', () => useStore.getState().prev());
+    // Autoplay, YouTube's way: the station is fetched while there is still a
+    // song or two left, so Up next never runs dry between tracks
+    {
+      const s = useStore.getState();
+      const remaining = s.queue.length - s.index - 1;
+      if (remaining <= 2) void s.refillStation();
     }
+
+    // lyrics — fetched after playback starts so they never block music
+    fetchLyrics(track);
   } catch (err) {
     console.error('[wavy] load failed:', err);
     // User pressing pause before src loads aborts play() — not an error worth showing
     const msg = err instanceof Error && err.name === 'AbortError' ? undefined : String(err);
+    // A rejected play() leaves src set but unplayable; clear it so the next
+    // press of play re-resolves instead of doing nothing.
+    if (msg) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
     useStore.setState({ loading: false, error: msg });
   }
 }
@@ -157,47 +452,10 @@ function persistLibrary(extra?: { recents?: Track[]; session?: { queue: Track[];
   void window.wavy.libraryPatch({
     recents: extra?.recents ?? s.recents,
     likes: s.likes,
+    likedTracks: s.likedTracks,
     session: extra?.session ?? (s.queue.length ? { queue: s.queue, index: s.index } : null)
   });
 }
-
-// hydrate once at boot: restore likes, recents, and the last queue (paused)
-void window.wavy
-  .libraryGet()
-  .then((lib) => {
-    const migrated =
-      lib.likes && Object.keys(lib.likes).length
-        ? lib.likes
-        : (() => {
-            try {
-              return JSON.parse(localStorage.getItem('wavy-likes') ?? '{}') as Record<string, boolean>;
-            } catch {
-              return {};
-            }
-          })();
-    const state: Partial<PlayerStore> = {
-      likes: migrated,
-      recents: lib.recents ?? [],
-      hydrated: true
-    };
-    if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
-    void window.wavy
-      .authStatus()
-      .then((a) => useStore.setState({ auth: a }))
-      .catch(() => undefined);
-    useStore.setState({ homeState: 'loading' });
-    void window.wavy
-      .homefeed()
-      .then((sections) => useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready' }))
-      .catch(() => useStore.setState({ homeState: 'ready' }));
-    if (lib.session?.queue?.length) {
-      state.queue = lib.session.queue;
-      state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
-    }
-    useStore.setState(state);
-    if (localStorage.getItem('wavy-likes')) localStorage.removeItem('wavy-likes');
-  })
-  .catch(() => useStore.setState({ hydrated: true }));
 
 export const useStore = create<PlayerStore>((set, get) => ({
   queue: [],
@@ -211,6 +469,8 @@ export const useStore = create<PlayerStore>((set, get) => ({
   volume: initialVolume,
   shuffle: false,
   repeat: 'off',
+  transitionMode: initialTransitionMode,
+  crossfadeSec: initialCrossfadeSec,
   likes: (() => {
     try {
       return JSON.parse(localStorage.getItem('wavy-likes') ?? '{}') as Record<string, boolean>;
@@ -218,6 +478,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
       return {};
     }
   })(),
+  likedTracks: [],
   lyrics: [],
   lyricsState: 'idle',
   lyricsProvider: localStorage.getItem('wavy-lyrics-provider') ?? 'auto',
@@ -227,21 +488,45 @@ export const useStore = create<PlayerStore>((set, get) => ({
   auth: { authed: false, account: null },
   homeFeed: [],
   homeState: 'idle',
+  feedHasMore: false,
+  feedLoadingMore: false,
+  feedMoreError: false,
   suggestions: [],
   suggestionsOpen: false,
   streamSource: 'auto',
+  motionSpeed: (() => {
+    const v = Number(localStorage.getItem('wavy-speed') ?? '1');
+    return v >= 0.5 && v <= 2 ? v : 1;
+  })(),
+  blurEffects: localStorage.getItem('wavy-blur') !== '0',
   view: 'home',
+  prevView: 'home',
+  collection: null,
+  history: [],
+  radioSeed: null,
+  radioEmpty: false,
+  autoplay: localStorage.getItem('wavy-autoplay') !== '0',
+  queueSource: null,
+  radioLoading: false,
   query: '',
-  results: [],
+  results: EMPTY_RESULTS,
   searching: false,
+  searchHistory: readSearchHistory(),
+  shortcutsOpen: false,
   error: undefined,
 
   playFromQueue: (i) => {
-    const { queue } = get();
+    const { queue, index } = get();
     if (i < 0 || i >= queue.length) return;
-    set({ index: i });
+    // jumping ahead drops the hand-queued tracks it skipped over
+    const out = jump(queue, index, i);
+    set({ queue: out.queue, index: out.index });
     void load(queue[i]);
   },
+
+  playNext: (track) => set((s) => ({ queue: insertNext(s.queue, s.index, track) })),
+
+  addToQueue: (track) => set((s) => ({ queue: appendToQueue(s.queue, track) })),
 
   removeFromQueue: (i) =>
     set((s) => {
@@ -251,39 +536,227 @@ export const useStore = create<PlayerStore>((set, get) => ({
       return { queue, index };
     }),
 
-  clearUpNext: () => set((s) => ({ queue: s.queue.slice(0, s.index + 1) })),
+  // like YouTube's Clear queue: everything ahead goes, and the station refills
+  // from the playing track when the next song loads
+  clearUpNext: () => set((s) => ({ queue: s.queue.slice(0, s.index + 1), radioEmpty: false })),
 
   playRecents: (i) => {
     const { recents } = get();
     const track = recents[i];
     if (!track) return;
-    const queue = [track, ...recents.filter((_, j) => j !== i)];
-    set({ queue, index: 0 });
+    // a recent is a one-off, not the whole history: playing it starts a station
+    // from that song, the way YouTube does
+    const queue = [track];
+    set({ queue, index: 0, queueSource: 'Recently played', radioSeed: null, radioEmpty: false });
+    persistLibrary({ session: { queue, index: 0 } });
     void load(track);
   },
 
-  setAuth: (a) => {
-    set({ auth: a, homeFeed: [], homeState: 'loading' });
-    // feed differs between anonymous and signed-in — refetch
-    void window.wavy
-      .homefeed()
-      .then((sections) => useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready' }))
-      .catch(() => useStore.setState({ homeState: 'ready' }));
+  clearRecents: () => {
+    set({ recents: [] });
+    queueMicrotask(() => persistLibrary({ recents: [] }));
   },
 
-  openPlaylist: async (id, title) => {
-    try {
-      const tracks = await window.wavy.playlist(id);
-      if (tracks.length) {
-        set({ queue: tracks, index: 0 });
-        persistLibrary({ session: { queue: tracks, index: 0 } });
-        void load(tracks[0]);
-      } else if (title) {
-        // mix card without a direct track — search for it instead
-        void useStore.getState().doSearch(title);
+  setAuth: (a) => {
+    // equality guard: cancelling the Google window or a profile re-enrichment
+    // used to blank a perfectly good feed and refetch it anonymously
+    const prev = get().auth;
+    const same =
+      prev.authed === a.authed && (prev.account?.name ?? null) === (a.account?.name ?? null);
+    if (same) {
+      set({ auth: a });
+      return;
+    }
+    set({ auth: a, homeFeed: [], homeState: 'loading' });
+    // feed differs between anonymous and signed-in — refetch
+    void fetchHomeFeed();
+  },
+
+  refreshHome: () => {
+    set({ error: undefined });
+    void fetchHomeFeed(true);
+  },
+
+  loadMoreFeed: () => {
+    const { feedHasMore, feedLoadingMore, feedMoreError } = get();
+    if (!feedHasMore || feedLoadingMore) return;
+    // after a failed page the sentinel waits for Try Again, not every scroll
+    if (feedMoreError) return;
+    set({ feedLoadingMore: true, feedMoreError: false });
+    window.wavy
+      .homefeedMore()
+      .then((page) => {
+        set((s) => ({
+          homeFeed: [...s.homeFeed, ...page.shelves],
+          feedHasMore: page.hasMore,
+          feedLoadingMore: false
+        }));
+      })
+      .catch((err) => {
+        console.error('[wavy] feed next page failed:', String(err).slice(0, 120));
+        set({ feedLoadingMore: false, feedMoreError: true });
+      });
+  },
+
+  openCollection: (item) => {
+    // a song card is a station, not a page
+    if (item.kind === 'song') {
+      get().playFeedSong(item);
+      return;
+    }
+    const kind = item.kind;
+    const prev = get();
+    const fallback = kind === 'artist' ? 'Artist' : kind === 'album' ? 'Album' : 'Playlist';
+    const title = item.title || fallback;
+    set({
+      // Paint the page frame immediately; the track list fills when it lands.
+      view: 'collection',
+      prevView: prev.view,
+      // The back button walks pages, not browser URLs: remember exactly where
+      // this was opened from (Home, Search, or another collection page).
+      history: [...prev.history, { view: prev.view, collection: prev.collection }],
+      collection: {
+        kind,
+        id: item.id,
+        title,
+        subtitle: item.subtitle || fallback,
+        thumb: item.thumb,
+        tracks: [],
+        sections: [],
+        loading: true
       }
-    } catch {
-      /* ignore */
+    });
+    fetchCollection(item.id);
+  },
+
+  refreshCollection: () => {
+    const c = get().collection;
+    if (!c) return;
+    set((s) => ({
+      collection: s.collection ? { ...s.collection, loading: true, error: undefined } : s.collection
+    }));
+    fetchCollection(c.id, true);
+  },
+
+  goBack: () => {
+    // leaving the page supersedes any in-flight load
+    collectionToken++;
+    const { history } = get();
+    const last = history[history.length - 1];
+    if (!last) {
+      set({ view: 'home', collection: null, history: [] });
+      return;
+    }
+    set({ view: last.view, collection: last.collection, history: history.slice(0, -1) });
+  },
+
+  playCollection: (shuffle = false) => {
+    const c = get().collection;
+    if (!c?.tracks.length) return;
+    let tracks = c.tracks;
+    let index = 0;
+    if (shuffle) {
+      tracks = [...c.tracks];
+      for (let i = tracks.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+      }
+      set({ shuffle: true });
+    }
+    // a collection replaces the queue — a fresh station can seed from it later
+    set({ radioSeed: null, radioEmpty: false });
+    get().play(tracks, index, c.title);
+  },
+
+  playCollectionItem: async (item, mode = 'play') => {
+    const page = await loadCollectionPage(item.id).catch(() => null);
+    if (!page?.tracks.length) return;
+    const tracks = page.tracks;
+    if (mode === 'radio') {
+      get().startRadio(tracks[0]);
+      return;
+    }
+    let ordered = tracks;
+    if (mode === 'shuffle') {
+      ordered = [...tracks];
+      for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
+      set({ shuffle: true });
+    }
+    // Same contract as playCollection: a page replaces the queue and any
+    // station that was growing behind it.
+    set({ radioSeed: null, radioEmpty: false });
+    get().play(ordered, 0, page.title || item.title);
+  },
+
+  /**
+   * BitChord's autoplay: a station seeded on [seed] extends the queue with
+   * YouTube's radio mix — catalogue (audio) cuts only, per-artist caps, and
+   * the same recording never queues twice under either of its ids.
+   * When a seed's mix is fully queued already, the seed rolls forward to the
+   * queue's last track once, so a long session keeps getting fresh songs
+   * instead of dying after the first batch (YouTube Music's rolling queue).
+   */
+  setAutoplay: (on) => {
+    localStorage.setItem('wavy-autoplay', on ? '1' : '0');
+    set({ autoplay: on, radioEmpty: false });
+    if (on) {
+      const { queue, index } = get();
+      if (queue.length - index - 1 < AUTOPLAY_KEEP) void get().refillStation();
+    }
+  },
+
+  startRadio: (seed) => {
+    // Starting a station is a play command, not just a seed change: the track
+    // becomes the queue and the radio grows behind it (YouTube's behaviour).
+    const queue = [seed];
+    set({
+      queue,
+      index: 0,
+      queueSource: seed.author ? `${seed.author} radio` : 'Radio',
+      radioSeed: seed.videoId,
+      radioEmpty: false,
+      error: undefined
+    });
+    persistLibrary({ session: { queue, index: 0 } });
+    void load(seed);
+    void get().refillStation(false, true);
+  },
+
+  refillStation: async (reseeded = false, force = false) => {
+    const { queue, index, radioSeed, radioLoading, radioEmpty } = get();
+    const seed = radioSeed ?? queue[index]?.videoId;
+    if (!seed || radioLoading || radioEmpty || (!force && !get().autoplay)) return false;
+    set({ radioLoading: true, radioSeed: seed });
+    try {
+      const candidates = await window.wavy.radio(seed);
+      const s = useStore.getState();
+      const added = extendStation(s.queue, candidates.map((t) => ({ track: t, isVideo: false })), 20, false);
+      if (!added.length) {
+        // every candidate is already queued: this mix is spent. Roll the seed
+        // to the queue's tail once — a new seed builds a new mix.
+        const tail = s.queue[s.queue.length - 1];
+        if (!reseeded && tail && tail.videoId !== seed) {
+          useStore.setState({ radioLoading: false, radioSeed: tail.videoId });
+          return get().refillStation(true);
+        }
+        useStore.setState({ radioLoading: false, radioEmpty: true });
+        return false;
+      }
+      const nextQueue = [...s.queue, ...added];
+      useStore.setState({
+        radioLoading: false,
+        queue: nextQueue,
+        queueSource: s.queueSource ?? 'Autoplay radio'
+      });
+      persistLibrary({ session: { queue: nextQueue, index: s.index } });
+      return true;
+    } catch (err) {
+      console.error('[wavy] radio failed:', String(err).slice(0, 120));
+      useStore.setState({ radioLoading: false, radioEmpty: true });
+      return false;
     }
   },
 
@@ -291,11 +764,17 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const track: Track = {
       videoId: item.id,
       title: item.title,
-      author: item.subtitle,
-      thumb: item.thumb
+      // real artist when main could split it out of the composite subtitle
+      author: item.author ?? item.subtitle,
+      thumb: item.thumb,
+      duration: item.duration,
+      album: item.album
     };
-    const queue = [track, ...useStore.getState().recents.filter((r) => r.videoId !== item.id).slice(0, 12)];
-    set({ queue, index: 0 });
+    // A song card starts its own station, the way YouTube does: the queue
+    // becomes this song and the radio autoplay brings the rest. Inserting it
+    // into the old list left the previous album playing "next" instead.
+    const queue = [track];
+    set({ queue, index: 0, queueSource: 'Home', radioSeed: null, radioEmpty: false });
     persistLibrary({ session: { queue, index: 0 } });
     void load(track);
   },
@@ -325,45 +804,62 @@ export const useStore = create<PlayerStore>((set, get) => ({
     void window.wavy.libraryPatch({ settings: { streamSource: source } });
   },
 
+  setMotionSpeed: (v) => {
+    const clamped = Math.min(2, Math.max(0.5, v));
+    localStorage.setItem('wavy-speed', String(clamped));
+    document.documentElement.style.setProperty('--speed', String(clamped));
+    set({ motionSpeed: clamped });
+  },
+
+  setBlurEffects: (v) => {
+    localStorage.setItem('wavy-blur', v ? '1' : '0');
+    set({ blurEffects: v });
+  },
+
   setLyricsProvider: (p) => {
     localStorage.setItem('wavy-lyrics-provider', p);
-    set({ lyricsProvider: p, lyrics: [], lyricsState: 'loading' });
+    set({ lyricsProvider: p });
     const { queue, index } = get();
     const track = queue[index];
     if (!track) return;
-    void window.wavy
-      .lyrics({
-        videoId: track.videoId,
-        title: track.title,
-        author: track.author,
-        album: track.album,
-        duration: track.duration,
-        provider: p
-      })
-      .then((lines) => {
-        const cur = useStore.getState();
-        if (cur.queue[cur.index]?.videoId !== track.videoId) return;
-        set({ lyrics: lines ?? [], lyricsState: lines?.length ? 'ready' : 'none' });
-      })
-      .catch(() => useStore.setState({ lyricsState: 'none' }));
+    fetchLyrics(track);
   },
 
-  play: (queue, index) => {
-    set({ queue, index, error: undefined });
+  play: (queue, index, source = null) => {
+    set({ queue, index, queueSource: source, error: undefined, radioSeed: null, radioEmpty: false });
     persistLibrary({ session: { queue, index } });
     void load(queue[index]);
   },
 
   toggle: () => {
-    if (audio.paused) void audio.play();
-    else audio.pause();
+    // A restored session (or a previous failed load) leaves the queue populated
+    // but the element with no src — pressing play then did nothing at all.
+    if (!audio.src) {
+      const { queue, index } = get();
+      const track = queue[index];
+      if (track) {
+        void load(track);
+        return;
+      }
+    }
+    if (audio.paused) void audio.play().catch(() => undefined);
+    else {
+      // stop() first so the pause events are treated as the user's, not the mix's
+      autodj.pause();
+      audio.pause();
+    }
   },
 
   next: () => {
+    autodj.cancel();
     const { queue, index, repeat } = get();
     if (repeat === 'one') {
+      if (!audio.src && queue[index]) {
+        void load(queue[index]);
+        return;
+      }
       audio.currentTime = 0;
-      void audio.play();
+      void audio.play().catch(() => undefined);
       return;
     }
     if (index + 1 < queue.length) {
@@ -373,11 +869,28 @@ export const useStore = create<PlayerStore>((set, get) => ({
       set({ index: 0 });
       void load(queue[0]);
     } else {
-      audio.pause();
+      // the end of the list is a station hand-off, not a stop
+      const current = queue[index];
+      if (!current) {
+        audio.pause();
+        return;
+      }
+      void get()
+        .refillStation()
+        .then((ok) => {
+          const now = get();
+          if (ok && now.index + 1 < now.queue.length) {
+            set({ index: now.index + 1 });
+            void load(now.queue[now.index + 1]);
+          } else {
+            audio.pause();
+          }
+        });
     }
   },
 
   prev: () => {
+    autodj.cancel();
     const { queue, index, time } = get();
     if (time > 3) {
       audio.currentTime = 0;
@@ -390,19 +903,39 @@ export const useStore = create<PlayerStore>((set, get) => ({
   },
 
   seek: (t) => {
+    autodj.cancel();
     audio.currentTime = t;
     set({ time: t });
   },
 
   setVolume: (v) => {
     const clamped = Math.min(1, Math.max(0, v));
-    audio.volume = clamped;
+    // element volume before the graph exists (follows device changes natively);
+    // master gain after (the elements are pinned at 1)
+    setUserVolume(clamped);
     localStorage.setItem('wavy-volume', String(clamped));
     set({ volume: clamped });
   },
 
+  setTransitionMode: (mode) => {
+    localStorage.setItem('wavy-transition', mode);
+    set({ transitionMode: mode });
+    autodj.configure(mode, get().crossfadeSec);
+  },
+
+  setCrossfadeSec: (sec) => {
+    const clamped = Math.min(20, Math.max(0, Math.round(sec)));
+    localStorage.setItem('wavy-crossfade', String(clamped));
+    set({ crossfadeSec: clamped });
+    autodj.configure(get().transitionMode, clamped);
+  },
+
   setExpanded: (v) => set({ expanded: v }),
-  setView: (v) => set({ view: v }),
+  setView: (v) => {
+    // a sidebar jump is a fresh root — the old collection path no longer applies
+    if (v !== 'collection') collectionToken++;
+    set((s) => ({ view: v, prevView: s.view, history: v === 'collection' ? s.history : [] }));
+  },
   setQuery: (q) => set({ query: q }),
 
   toggleShuffle: () =>
@@ -422,19 +955,48 @@ export const useStore = create<PlayerStore>((set, get) => ({
   cycleRepeat: () =>
     set((s) => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' })),
 
-  toggleLike: () =>
+  toggleLike: () => {
+    const track = get().queue[get().index];
+    if (track) get().toggleLikeTrack(track);
+  },
+
+  toggleLikeTrack: (track) =>
     set((s) => {
-      const track = s.queue[s.index];
-      if (!track) return {};
-      const likes = { ...s.likes, [track.videoId]: !s.likes[track.videoId] };
+      const liked = !!s.likes[track.videoId];
+      const likes = { ...s.likes, [track.videoId]: !liked };
+      const likedTracks = liked
+        ? s.likedTracks.filter((t) => t.videoId !== track.videoId)
+        : [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)];
       queueMicrotask(() => persistLibrary());
-      return { likes };
+      return { likes, likedTracks };
     }),
 
+  rememberSearch: (q) => {
+    const term = q.trim();
+    if (!term) return;
+    set((s) => {
+      const history = [term, ...s.searchHistory.filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, 8);
+      persistSearchHistory(history);
+      return { searchHistory: history };
+    });
+  },
+
+  clearSearchHistory: () => {
+    persistSearchHistory([]);
+    set({ searchHistory: [] });
+  },
+
+  setShortcutsOpen: (v) => set({ shortcutsOpen: v }),
+
   doSearch: async (q) => {
-    set({ searching: true, error: undefined });
+    const term = q.trim();
+    if (!term) return;
+    get().rememberSearch(term);
+    // searching is always a view change — a fallback search triggered from a
+    // card click used to run with the results rendered on a hidden page
+    set({ searching: true, error: undefined, view: 'search', history: [] });
     try {
-      const results = await window.wavy.search(q);
+      const results = await window.wavy.search(term);
       set({ results, searching: false });
     } catch (err) {
       set({ searching: false, error: String(err) });
@@ -442,16 +1004,158 @@ export const useStore = create<PlayerStore>((set, get) => ({
   }
 }));
 
-// The main process may reroute a dead source mid-play — keep the quality chip honest
-window.wavy.onQuality?.(({ videoId, quality }) => {
+// hydrate once at boot: restore likes, recents, and the last queue (paused).
+// A preload failure must degrade to an empty library, never a blank window.
+void (async () => {
+  let lib: Awaited<ReturnType<typeof window.wavy.libraryGet>>;
+  try {
+    lib = await window.wavy.libraryGet();
+  } catch (err) {
+    console.error('[wavy] library unavailable:', String(err).slice(0, 120));
+    useStore.setState({ hydrated: true });
+    return;
+  }
+  try {
+    const migrated =
+      lib.likes && Object.keys(lib.likes).length
+        ? lib.likes
+        : (() => {
+            try {
+              return JSON.parse(localStorage.getItem('wavy-likes') ?? '{}') as Record<string, boolean>;
+            } catch {
+              return {};
+            }
+          })();
+    const recents = lib.recents ?? [];
+    // an older library only had id → boolean; its liked songs can be rebuilt
+    // from the recents it kept alongside those ids
+    const likedTracks = Array.isArray(lib.likedTracks)
+      ? lib.likedTracks
+      : recents.filter((t) => migrated[t.videoId]);
+    const state: Partial<PlayerStore> = {
+      likes: migrated,
+      recents,
+      likedTracks,
+      hydrated: true
+    };
+    if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
+    if (lib.session?.queue?.length) {
+      state.queue = lib.session.queue;
+      state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
+    }
+    useStore.setState(state);
+    // restore the motion speed multiplier to the CSS layer too
+    document.documentElement.style.setProperty('--speed', String(useStore.getState().motionSpeed));
+    if (localStorage.getItem('wavy-likes')) localStorage.removeItem('wavy-likes');
+  } catch (err) {
+    console.error('[wavy] library hydrate failed:', err);
+    useStore.setState({ hydrated: true });
+  }
+
+  // the feed is account-scoped — resolve the session BEFORE the first fetch,
+  // or a signed-in user gets the anonymous feed until they re-authenticate
+  try {
+    const a = await window.wavy.authStatus();
+    useStore.setState({ auth: a });
+  } catch {
+    /* anonymous is a fine fallback */
+  }
+
+  // main emits this after sign-in / enrichment; without a listener the
+  // profile only appeared after a restart. setAuth's own guard decides
+  // whether the account-scoped feed needs a refetch.
+  window.wavy.onAuthChanged((info) => {
+    useStore.getState().setAuth(info);
+  });
+
+  void fetchHomeFeed();
+})();
+
+// The main process may reroute a dead source mid-play — keep the quality chip
+// honest, and restart the track when the source changed: a byte offset from a
+// different file is garbage (or instantly "ends").
+window.wavy.onQuality?.(({ videoId, quality, rerouted }) => {
   const s = useStore.getState();
-  if (s.queue[s.index]?.videoId === videoId) useStore.setState({ quality });
+  if (s.queue[s.index]?.videoId !== videoId) return;
+  const patch: Partial<PlayerStore> = { quality };
+  if (rerouted && audio.src) {
+    audio.currentTime = 0;
+    patch.time = 0;
+  }
+  useStore.setState(patch);
 });
 
-// Wire global audio events once, at module scope
-audio.addEventListener('ended', () => useStore.getState().next());
-audio.addEventListener('timeupdate', () =>
-  useStore.setState({ time: audio.currentTime, duration: audio.duration || 0 })
-);
-audio.addEventListener('play', () => useStore.setState({ playing: true }));
-audio.addEventListener('pause', () => useStore.setState({ playing: false }));
+// Wire global audio events — bound to BOTH elements, but only the front deck's
+// events drive the store. During an automix blend the outgoing deck's pause
+// events are the mix's doing, not the user's.
+let autodjRef: { holdOn: boolean; mixing: boolean } | null = null;
+for (const el of [decks[0].el, decks[1].el]) {
+  el.addEventListener('ended', () => {
+    if (!isFront(el)) return;
+    if (autodjRef?.mixing || autodjRef?.holdOn) return;
+    useStore.getState().next();
+  });
+  el.addEventListener('timeupdate', () => {
+    if (!isFront(el)) return;
+    useStore.setState({ time: el.currentTime, duration: el.duration || 0 });
+  });
+  el.addEventListener('play', () => {
+    if (!isFront(el)) return;
+    useStore.setState({ playing: true });
+    autodj.start();
+  });
+  el.addEventListener('pause', () => {
+    if (!isFront(el)) return;
+    if (autodjRef?.mixing || autodjRef?.holdOn) return;
+    useStore.setState({ playing: false });
+    autodj.stop();
+  });
+  el.addEventListener('error', () => {
+    if (!isFront(el)) return;
+    useStore.setState({ playing: false, loading: false, error: 'Playback failed — try again' });
+  });
+}
+
+// -------------------------------------------------------------- AutoMix loop
+
+const autodj = new AutoDJ(
+  {
+    current: () => {
+      const s = useStore.getState();
+      const t = s.queue[s.index];
+      return t ? { videoId: t.videoId, title: t.title, author: t.author } : null;
+    },
+    next: () => {
+      const s = useStore.getState();
+      if (s.repeat === 'one') return null;
+      const t = s.queue[s.index + 1];
+      return t ? { videoId: t.videoId, title: t.title, author: t.author } : null;
+    },
+    loadBack: (videoId) => {
+      const el = backDeck().el;
+      el.src = `wavy-stream://s/${videoId}`;
+      el.load();
+      return new Promise((resolve) => {
+        const ok = () => resolve(true);
+        const fail = () => resolve(false);
+        el.addEventListener('loadedmetadata', ok, { once: true });
+        el.addEventListener('error', fail, { once: true });
+        setTimeout(() => resolve(false), 15000);
+      });
+    },
+    handoff: () => {
+      const s = useStore.getState();
+      const incoming = s.queue[s.index + 1];
+      if (!incoming) return;
+      flipFront();
+      useStore.setState({ index: s.index + 1, time: audio.currentTime, duration: audio.duration || incoming.duration || 0 });
+      // the blend advances the track without a resolve — the previous song's
+      // lyrics must go with it
+      fetchLyrics(incoming);
+    },
+    finished: () => {},
+    forceNext: () => useStore.getState().next()
+  });
+autodjRef = autodj;
+autodj.configure(initialTransitionMode, initialCrossfadeSec);
+

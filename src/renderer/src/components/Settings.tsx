@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { Icon } from './Icons';
 
+interface AudioOutput {
+  deviceId: string;
+  label: string;
+}
+
 export function Settings() {
   const providers = useStore((s) => s.providers);
   const provider = useStore((s) => s.lyricsProvider);
@@ -13,6 +18,39 @@ export function Settings() {
   const [busy, setBusy] = useState(false);
   const volume = useStore((s) => s.volume);
   const setVolume = useStore((s) => s.setVolume);
+  const motionSpeed = useStore((s) => s.motionSpeed);
+  const setMotionSpeed = useStore((s) => s.setMotionSpeed);
+  const blurEffects = useStore((s) => s.blurEffects);
+  const setBlurEffects = useStore((s) => s.setBlurEffects);
+  const transitionMode = useStore((s) => s.transitionMode);
+  const setTransitionMode = useStore((s) => s.setTransitionMode);
+  const crossfadeSec = useStore((s) => s.crossfadeSec);
+  const setCrossfadeSec = useStore((s) => s.setCrossfadeSec);
+  const fadeNote =
+    crossfadeSec === 0
+      ? 'No fade - the next track starts when this one ends.'
+      : crossfadeSec + ' seconds of overlap before the track ends.';
+  const [outputs, setOutputs] = useState<AudioOutput[]>([]);
+  const [sinkId, setSinkId] = useState('default');
+
+  // enumerate audio output devices — a user gesture or a playing track is
+  // needed first for Chromium to expose labels
+  useEffect(() => {
+    const refresh = () => {
+      void navigator.mediaDevices
+        ?.enumerateDevices()
+        .then((all) => {
+          const outs = all
+            .filter((d) => d.kind === 'audiooutput')
+            .map((d) => ({ deviceId: d.deviceId, label: d.label || `Output ${d.deviceId.slice(0, 8)}` }));
+          setOutputs(outs);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
+  }, []);
 
   useEffect(() => {
     if (providers.length) return;
@@ -28,7 +66,13 @@ export function Settings() {
         <h2 className="section-title">Account</h2>
         <div className="settings-row">
           <div className="settings-label">
-            <span>{auth.authed ? auth.account?.name ?? 'YouTube Music' : 'Not connected'}</span>
+            <span>
+              {auth.authed
+                ? auth.account?.name && auth.account.name !== 'YouTube Music account'
+                  ? auth.account.name
+                  : 'YouTube Music'
+                : 'Not connected'}
+            </span>
             <small>
               {auth.authed
                 ? 'Your feed, history and mixes come from this account.'
@@ -66,6 +110,117 @@ export function Settings() {
               <Icon name="play" size={12} /> Connect YouTube Music
             </button>
           )}
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="section-title">Interface</h2>
+        <div className="settings-row">
+          <div className="settings-label">
+            <span>Animation speed</span>
+            <small>Mochy rule: motion is a user setting — springs get faster, nothing gets skipped.</small>
+          </div>
+          <select
+            value={motionSpeed}
+            onChange={(e) => setMotionSpeed(Number(e.target.value))}
+            aria-label="Animation speed"
+          >
+            <option value={0.5}>0.5× — relaxed</option>
+            <option value={1}>1× — default</option>
+            <option value={1.5}>1.5× — quick</option>
+            <option value={2}>2× — snappy</option>
+          </select>
+        </div>
+        <div className="settings-row">
+          <div className="settings-label">
+            <span>Blur effects</span>
+            <small>
+              Frosted glass, artwork blur-up and the soft focus on shelves. Turn this off for
+              the smoothest scrolling on high-refresh displays.
+            </small>
+          </div>
+          <button
+            type="button"
+            className="settings-toggle"
+            role="switch"
+            aria-checked={blurEffects}
+            aria-label="Blur effects"
+            onClick={() => setBlurEffects(!blurEffects)}
+          >
+            <span className={blurEffects ? 'switch is-on' : 'switch'} aria-hidden="true">
+              <i />
+            </span>
+          </button>
+        </div>
+        <div className="settings-row">
+          <div className="settings-label">
+            <span>Audio output</span>
+            <small>Where the sound goes — speakers, headphones, whatever you pick.</small>
+          </div>
+          <select
+            value={sinkId}
+            onChange={(e) => {
+              setSinkId(e.target.value);
+              for (const d of [0, 1]) {
+                const el = document.querySelectorAll('audio')[d] as HTMLAudioElement | undefined;
+                if (el && 'setSinkId' in el) (el as HTMLAudioElement & { setSinkId(s: string): Promise<void> }).setSinkId(e.target.value).catch(() => {});
+              }
+            }}
+            aria-label="Audio output device"
+          >
+            <option value="default">System default</option>
+            {outputs.map((o) => (
+              <option key={o.deviceId} value={o.deviceId}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="section-title">Transitions</h2>
+        <div className="settings-row">
+          <div className="settings-label">
+            <span>Between tracks</span>
+            <small>
+              Both are off by default. Crossfade is a plain equal-power fade.
+              AutoMix beat-matches the outgoing and incoming tracks.
+            </small>
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="Transition between tracks">
+            {(['off', 'crossfade', 'automix'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={transitionMode === mode}
+                className={transitionMode === mode ? 'segmented-btn is-on' : 'segmented-btn'}
+                onClick={() => setTransitionMode(mode)}
+              >
+                {mode === 'off' ? 'Off' : mode === 'crossfade' ? 'Crossfade' : 'AutoMix'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-label">
+            <span>Crossfade length</span>
+            <small>{fadeNote}</small>
+          </div>
+          <div className="slider-row">
+            <input
+              type="range"
+              min={0}
+              max={20}
+              step={1}
+              value={crossfadeSec}
+              disabled={transitionMode !== 'crossfade'}
+              onChange={(e) => setCrossfadeSec(Number(e.target.value))}
+              aria-label="Crossfade length in seconds"
+            />
+            <span className="slider-value">{crossfadeSec}s</span>
+          </div>
         </div>
       </section>
 

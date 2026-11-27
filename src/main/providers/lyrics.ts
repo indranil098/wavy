@@ -1,11 +1,40 @@
 import type { LyricLine } from '../../shared/types';
-import { cleanTitle, ensureWordSpacing, type LyricsQuery, type LyricsSource } from './lyricsUtil';
+import { cleanTitle, ensureWordSpacing, matchKey, type LyricsQuery } from './lyricsUtil';
 import { AUTO_ORDER, sourceById } from './lyricsSources';
 
 const TTL = 24 * 60 * 60 * 1000; // 1 day
-const cache = new Map<string, { lines: LyricLine[]; ts: number }>();
+const NEG_TTL = 15 * 60 * 1000; // "no lyrics" isn't retried for 15 minutes
+const CAP = 300;
 
-const cacheKey = (videoId: string, provider: string) => `${provider}:${videoId}`;
+const cache = new Map<string, { lines: LyricLine[] | null; ts: number }>();
+
+const cacheKey = (q: { videoId: string; title: string; author: string }, provider: string) =>
+  // `auto` matching depends on title/author/duration, not just the videoId —
+  // two uploads of the same song deserve separate answers
+  `${provider}:${q.videoId}:${matchKey(q.title)}|${q.author.toLowerCase()}`;
+
+function cachePut(key: string, lines: LyricLine[] | null): void {
+  cache.delete(key);
+  cache.set(key, { lines, ts: Date.now() });
+  while (cache.size > CAP) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+function cacheGet(key: string): LyricLine[] | null | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  const ttl = hit.lines ? TTL : NEG_TTL;
+  if (Date.now() - hit.ts > ttl) {
+    cache.delete(key);
+    return undefined;
+  }
+  cache.delete(key);
+  cache.set(key, hit); // LRU touch
+  return hit.lines;
+}
 
 /**
  * Auto = hunt for the finest timing first:
@@ -50,9 +79,9 @@ export async function getLyrics(
   provider = 'auto',
   apiKey?: string
 ): Promise<LyricLine[] | null> {
-  const key = cacheKey(input.videoId, provider);
-  const cached = cache.get(key);
-  if (cached && Date.now() - cached.ts < TTL) return cached.lines;
+  const key = cacheKey(input, provider);
+  const cached = cacheGet(key);
+  if (cached !== undefined) return cached;
 
   const title = cleanTitle(input.title);
   const q: LyricsQuery = { ...input, title, apiKey };
@@ -66,7 +95,7 @@ export async function getLyrics(
       const hasWords = !!lines?.some((l) => l.words?.length);
       if (lines?.length && (hasWords || s.tier === 'line')) {
         const norm = ensureWordSpacing(lines);
-        cache.set(key, { lines: norm, ts: Date.now() });
+        cachePut(key, norm);
         return norm;
       }
       const best = lines?.length ? { lines: ensureWordSpacing(lines), from: s.id } : null;
@@ -75,23 +104,26 @@ export async function getLyrics(
         const altLines = await alt.fetch(q).catch(() => null);
         if (altLines?.some((l) => l.words?.length)) {
           const norm = ensureWordSpacing(altLines);
-          cache.set(key, { lines: norm, ts: Date.now() });
+          cachePut(key, norm);
           return norm;
         }
       }
       if (best) {
-        cache.set(key, { lines: best.lines, ts: Date.now() });
+        cachePut(key, best.lines);
         return best.lines;
       }
     }
+    cachePut(key, null);
     return null;
   }
 
   const best = await autoFetch(q);
   if (best.lines?.length) {
     const norm = ensureWordSpacing(best.lines);
-    cache.set(key, { lines: norm, ts: Date.now() });
+    cachePut(key, norm);
     return norm;
   }
+  // negative-cache so a no-lyrics track doesn't re-query 8 providers every play
+  cachePut(key, null);
   return null;
 }

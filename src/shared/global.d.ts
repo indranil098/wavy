@@ -1,10 +1,92 @@
 import type { Track, StreamInfo, LyricLine } from './types';
 import type { AuthAccount } from './account';
 
+interface SearchItemShape {
+  id: string;
+  kind: 'song' | 'album' | 'artist' | 'playlist';
+  title: string;
+  subtitle: string;
+  thumb?: string;
+  author?: string;
+  authorId?: string;
+  duration?: number;
+  album?: string;
+  albumId?: string;
+}
+
+interface FeedSectionShape {
+  title: string;
+  items: Array<{
+    id: string;
+    kind: 'song' | 'album' | 'playlist' | 'artist';
+    shape?: 'circle' | 'square';
+    title: string;
+    subtitle: string;
+    thumb?: string;
+    author?: string;
+    artistId?: string;
+    duration?: number;
+    album?: string;
+    albumId?: string;
+  }>;
+}
+
+interface CollectionPageShape {
+  id: string;
+  kind: 'album' | 'playlist' | 'artist';
+  title: string;
+  subtitle?: string;
+  description?: string;
+  thumb?: string;
+  banner?: string;
+  audience?: string;
+  tracks: Track[];
+  sections: FeedSectionShape[];
+}
+
 declare global {
   interface Window {
     wavy: {
-      search(query: string): Promise<Track[]>;
+      search(query: string): Promise<{
+        top: SearchItemShape[];
+        songs: SearchItemShape[];
+        albums: SearchItemShape[];
+        artists: SearchItemShape[];
+        playlists: SearchItemShape[];
+      }>;
+      radio(videoId: string): Promise<Track[]>;
+      opusUrl(videoId: string): Promise<string | null>;
+      opusBytes(videoId: string): Promise<ArrayBuffer | null>;
+      analyze(input: { videoId: string; pcm: Float32Array; sampleRate: number; durationSec?: number }): Promise<{
+        videoId: string;
+        durationSec: number;
+        bpm: number | null;
+        beatSec: number | null;
+        firstBeatSec: number | null;
+        gridConfidence: number;
+        camelot: number | null;
+        keyName: string | null;
+        keyConfidence: number;
+        energy: number;
+        energyCurve: number[];
+        introEndSec: number | null;
+        outroStartSec: number | null;
+      } | null>;
+      getAnalysis(videoId: string): Promise<{
+        videoId: string;
+        durationSec: number;
+        bpm: number | null;
+        beatSec: number | null;
+        firstBeatSec: number | null;
+        gridConfidence: number;
+        camelot: number | null;
+        keyName: string | null;
+        keyConfidence: number;
+        energy: number;
+        energyCurve: number[];
+        introEndSec: number | null;
+        outroStartSec: number | null;
+      } | null>;
       resolve(input: {
         videoId: string;
         source?: string;
@@ -12,7 +94,7 @@ declare global {
         author?: string;
         album?: string;
         duration?: number;
-      }): Promise<StreamInfo>;
+      }): Promise<StreamInfo | null>;
       lyrics(input: {
         videoId: string;
         title: string;
@@ -26,23 +108,28 @@ declare global {
       authConnect(): Promise<{ authed: boolean; account: AuthAccount | null }>;
       authDisconnect(): Promise<{ authed: boolean; account: AuthAccount | null }>;
       onAuthChanged(cb: (info: { authed: boolean; account: AuthAccount | null }) => void): void;
-      homefeed(): Promise<Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'playlist'; title: string; subtitle: string; thumb?: string }> }>>;
+      homefeed(): Promise<Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>>;
+      homefeedMore(): Promise<{ shelves: Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>; hasMore: boolean }>;
+      homefeedRefresh(): Promise<Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>>;
       playlist(id: string): Promise<Track[]>;
+      collection(id: string): Promise<CollectionPageShape>;
       suggestions(q: string): Promise<string[]>;
       libraryGet(): Promise<{
         recents: Track[];
         likes: Record<string, boolean>;
+        likedTracks: Track[];
         session: { queue: Track[]; index: number } | null;
         settings?: { streamSource?: string };
       }>;
       libraryPatch(patch: {
         recents?: Track[];
         likes?: Record<string, boolean>;
+        likedTracks?: Track[];
         session?: { queue: Track[]; index: number } | null;
         settings?: { streamSource?: string };
       }): Promise<unknown>;
       imgdata(url: string): Promise<string>;
-      onQuality(cb: (info: { videoId: string; quality: StreamInfo['quality'] }) => void): void;
+      onQuality(cb: (info: { videoId: string; quality: StreamInfo['quality']; rerouted?: boolean }) => void): void;
       window(action: 'minimize' | 'maximize' | 'close'): void;
     };
   }

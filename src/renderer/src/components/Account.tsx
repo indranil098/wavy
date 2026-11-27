@@ -2,7 +2,54 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Icon } from './Icons';
 
-export function AccountPopover({ onClose }: { onClose: () => void }) {
+/** Older builds stored a placeholder as if it were a name — treat it as unknown. */
+function displayName(account: { name?: string } | null | undefined): string | null {
+  const name = account?.name?.trim();
+  return name && name !== 'YouTube Music account' ? name : null;
+}
+
+/**
+ * yt3 throttles requests that carry the app's localhost origin. The avatar is a
+ * plain public image; asking without a referrer returns it normally. If it still
+ * fails, show the same initial the fallback uses instead of a broken-image icon.
+ */
+function AccountAvatar({
+  thumb,
+  initial,
+  className,
+  fallback
+}: {
+  thumb?: string;
+  initial: string;
+  className: string;
+  fallback: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [thumb]);
+
+  if (!thumb || failed) return <>{fallback}</>;
+  return (
+    <img
+      className={className}
+      src={thumb}
+      alt=""
+      draggable={false}
+      referrerPolicy="no-referrer"
+      loading="eager"
+      decoding="async"
+      onError={() => setFailed(true)}
+      title={initial}
+    />
+  );
+}
+
+export function AccountPopover({
+  onClose,
+  anchor
+}: {
+  onClose: () => void;
+  anchor?: React.RefObject<HTMLDivElement | null>;
+}) {
   const auth = useStore((s) => s.auth);
   const setAuth = useStore((s) => s.setAuth);
   const setView = useStore((s) => s.setView);
@@ -11,11 +58,15 @@ export function AccountPopover({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      // clicking the titlebar button toggles the popover itself
+      if (anchor?.current?.contains(target)) return;
+      onClose();
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
-  }, [onClose]);
+  }, [onClose, anchor]);
 
   const connect = async () => {
     setBusy(true);
@@ -44,15 +95,18 @@ export function AccountPopover({ onClose }: { onClose: () => void }) {
       {auth.authed ? (
         <>
           <div className="account-head">
-            {auth.account?.thumb ? (
-              <img className="account-avatar" src={auth.account.thumb} alt="" draggable={false} />
-            ) : (
-              <span className="account-avatar account-avatar-fallback">
-                {(auth.account?.name ?? '?').slice(0, 1).toUpperCase()}
-              </span>
-            )}
+            <AccountAvatar
+              thumb={auth.account?.thumb}
+              initial={displayName(auth.account) ?? '?'}
+              className="account-avatar"
+              fallback={
+                <span className="account-avatar account-avatar-fallback">
+                  {(displayName(auth.account) ?? '?').slice(0, 1).toUpperCase()}
+                </span>
+              }
+            />
             <div className="account-id">
-              <span className="account-name">{auth.account?.name ?? 'YouTube Music'}</span>
+              <span className="account-name">{displayName(auth.account) ?? 'YouTube Music'}</span>
               {auth.account?.email && <span className="account-email">{auth.account.email}</span>}
             </div>
           </div>
@@ -97,22 +151,34 @@ export function AccountPopover({ onClose }: { onClose: () => void }) {
 export function TitleBarAccountButton() {
   const auth = useStore((s) => s.auth);
   const [open, setOpen] = useState(false);
+  // the popover listens for outside mousedown; the button itself must be
+  // excluded or the mousedown closes it and the click immediately reopens it
+  const anchorRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div className="account-anchor">
+    <div className="account-anchor" ref={anchorRef}>
       <button
         className="win-btn account-btn"
         aria-label="Account"
-        title={auth.authed ? auth.account?.name : 'Connect YouTube Music'}
+        title={auth.authed ? auth.account?.name ?? 'Account' : 'Connect YouTube Music'}
         onClick={() => setOpen((v) => !v)}
       >
-        {auth.authed && auth.account?.thumb ? (
-          <img className="account-btn-avatar" src={auth.account.thumb} alt="" draggable={false} />
-        ) : (
-          <Icon name="library" size={13} />
-        )}
+        <AccountAvatar
+          thumb={auth.authed ? auth.account?.thumb : undefined}
+          initial={displayName(auth.account) ?? 'W'}
+          className="account-btn-avatar"
+          fallback={
+            auth.authed ? (
+              <span className="account-btn-avatar account-btn-avatar-fallback">
+                {(displayName(auth.account) ?? 'W').slice(0, 1).toUpperCase()}
+              </span>
+            ) : (
+              <Icon name="library" size={13} />
+            )
+          }
+        />
       </button>
-      {open && <AccountPopover onClose={() => setOpen(false)} />}
+      {open && <AccountPopover onClose={() => setOpen(false)} anchor={anchorRef} />}
     </div>
   );
 }

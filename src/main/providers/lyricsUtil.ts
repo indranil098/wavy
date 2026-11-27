@@ -64,6 +64,48 @@ export function similarity(s1: string, s2: string): number {
   return 1 - levenshtein(a, b) / Math.max(a.length, b.length);
 }
 
+/** Case/space/punctuation-insensitive title key for cross-provider matching. */
+export function matchKey(title: string): string {
+  return cleanTitle(title)
+    .toLowerCase()
+    .replace(/\b(feat|ft|featuring|with)\b.*$/i, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** YouTube Music feeds one composite "Song • Artist • Album" subtitle. */
+export function splitSubtitle(subtitle: string): { kind: string; artists: string[]; album: string } {
+  const parts = subtitle
+    .split('•')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return { kind: parts[0] ?? '', artists: parts.slice(1, -1), album: parts.length > 1 ? parts[parts.length - 1] : '' };
+}
+
+/** Collapse an artist blob ("A, B • Album", "A & B", "A feat. C") into names. */
+export function artistSet(value: string): string[] {
+  return value
+    .split(/[,/&、]|\bfeat\.?\b|\bft\.?\b|\bwith\b/i)
+    .map((a) => a.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/**
+ * Overlap of two artist lists, 0–1. Unknown input is neutral (null) rather than
+ * a penalty, so a missing artist never silently outranks a real mismatch.
+ */
+export function artistOverlap(a: string, b: string): number | null {
+  const left = artistSet(a);
+  const right = artistSet(b);
+  if (!left.length || !right.length) return null;
+  let hits = 0;
+  for (const x of left) {
+    if (right.some((y) => y === x || y.includes(x) || x.includes(y))) hits++;
+  }
+  return hits / Math.max(left.length, right.length);
+}
+
 /** "1:23.456" | "01:02:03.4" | "83.5" → ms */
 export function ttmlTimeMs(s: string): number {
   const parts = s.split(':');

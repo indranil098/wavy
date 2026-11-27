@@ -1,5 +1,13 @@
-import { useStore, type FeedSection } from '../store';
+import { useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { useStore, type FeedItem } from '../store';
+import type { Track } from '../../../shared/types';
+import { trackThumb } from '../../../shared/thumbs';
+import { Artwork } from './Artwork';
 import { Icon } from './Icons';
+import { Shelf } from './FeedShelf';
+import { ShelfSkeleton } from './ShelfSkeleton';
+import { anchorFromEvent, openTrackMenu } from './ContextMenu';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -9,42 +17,111 @@ function greeting(): string {
   return 'Good evening.';
 }
 
-function FeedCard({ item }: { item: FeedSection['items'][number] }) {
+/**
+ * Mochy-style speed dials: big tactile tiles for the tracks you are one tap
+ * away from playing — recents first, then the feed's top songs.
+ */
+function SpeedDials() {
+  const recents = useStore((s) => s.recents);
+  const homeFeed = useStore((s) => s.homeFeed);
   const playFeedSong = useStore((s) => s.playFeedSong);
-  const openPlaylist = useStore((s) => s.openPlaylist);
+  const currentId = useStore((s) => s.queue[s.index]?.videoId);
 
-  const onClick = () => {
-    if (item.kind === 'song') playFeedSong(item);
-    else void openPlaylist(item.id, item.title);
-  };
+  const DIAL_LIMIT = 8;
+  const candidates: FeedItem[] = [];
+  const seen = new Set<string>();
+  for (const t of recents.slice(0, 12)) {
+    if (seen.has(t.videoId)) continue;
+    seen.add(t.videoId);
+    candidates.push({
+      id: t.videoId,
+      kind: 'song',
+      title: t.title,
+      subtitle: t.author,
+      thumb: t.thumb,
+      author: t.author,
+      duration: t.duration,
+      album: t.album
+    });
+  }
+  for (const section of homeFeed) {
+    for (const item of section.items) {
+      if (item.kind !== 'song' || seen.has(item.id)) continue;
+      seen.add(item.id);
+      candidates.push(item);
+    }
+  }
+
+  // One tile per record first; if eight distinct covers are not available,
+  // fill the remaining slots with another song from the same record.
+  const coverKey = (item: FeedItem) =>
+    item.album?.trim().toLowerCase() || item.thumb || item.id;
+  const dials: FeedItem[] = [];
+  const seenCovers = new Set<string>();
+  for (const item of candidates) {
+    if (dials.length >= DIAL_LIMIT) break;
+    const key = coverKey(item);
+    if (seenCovers.has(key)) continue;
+    seenCovers.add(key);
+    dials.push(item);
+  }
+  if (dials.length < DIAL_LIMIT) {
+    for (const item of candidates) {
+      if (dials.length >= DIAL_LIMIT) break;
+      if (dials.includes(item)) continue;
+      dials.push(item);
+    }
+  }
+
+  if (!dials.length) return null;
 
   return (
-    <button className="feed-card" onClick={onClick} title={item.title}>
-      <div className="feed-art">
-        <img
-          className="feed-thumb"
-          src={item.thumb ?? 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}
-          alt=""
-          draggable={false}
-        />
-        <span className="feed-play" aria-hidden="true">
-          <Icon name="play" size={20} />
-        </span>
-      </div>
-      <span className="feed-title">{item.title}</span>
-      <span className="feed-sub">{item.subtitle}</span>
-    </button>
-  );
-}
-
-function Shelf({ section }: { section: FeedSection }) {
-  return (
-    <section className="feed-section">
-      <h2 className="section-title">{section.title}</h2>
-      <div className="feed-row">
-        {section.items.slice(0, 16).map((item, i) => (
-          <FeedCard key={`${item.id}-${i}`} item={item} />
-        ))}
+    <section className="dials-section">
+      <h2 className="section-title section-rule">Speed dials</h2>
+      <div className="dials-grid">
+        {dials.map((d, i) => {
+          const art = trackThumb({ videoId: d.id, thumb: d.thumb });
+          const menuTrack: Track = {
+            videoId: d.id,
+            title: d.title,
+            author: d.author || d.subtitle || '',
+            thumb: d.thumb,
+            duration: d.duration,
+            album: d.album
+          };
+          return (
+            <motion.button
+              key={d.id}
+              type="button"
+              className={`dial ${d.id === currentId ? 'is-current' : ''}`}
+              onClick={() => playFeedSong(d)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openTrackMenu(menuTrack, anchorFromEvent(e));
+              }}
+              title={d.title}
+              initial={{ opacity: 0, y: 22, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ delay: Math.min(i * 0.05, 0.35), type: 'spring', damping: 19, stiffness: 260, mass: 0.9 }}
+              whileHover={{ y: -4 }}
+              whileTap={{ scale: 0.98 }}
+            >
+              <span className="dial-art">
+                <Artwork displayWidth={120} className="dial-img" src={art} />
+              </span>
+              <span className="dial-copy">
+                <span className="dial-name">{d.title}</span>
+                <span className="dial-sub">
+                  {d.author || d.subtitle || (d.kind === 'album' ? 'Album' : 'Song')}
+                </span>
+              </span>
+              <span className="dial-play" aria-hidden="true">
+                <Icon name="play" size={15} />
+              </span>
+            </motion.button>
+          );
+        })}
       </div>
     </section>
   );
@@ -53,37 +130,73 @@ function Shelf({ section }: { section: FeedSection }) {
 export function Home() {
   const homeFeed = useStore((s) => s.homeFeed);
   const homeState = useStore((s) => s.homeState);
+  const feedHasMore = useStore((s) => s.feedHasMore);
+  const feedLoadingMore = useStore((s) => s.feedLoadingMore);
+  const feedMoreError = useStore((s) => s.feedMoreError);
+  const loadMoreFeed = useStore((s) => s.loadMoreFeed);
   const recents = useStore((s) => s.recents);
   const auth = useStore((s) => s.auth);
+  const error = useStore((s) => s.error);
+  const refreshHome = useStore((s) => s.refreshHome);
   const setView = useStore((s) => s.setView);
   const goToSearch = () => setView('search');
+  const sentinel = useRef<HTMLDivElement>(null);
+
+  // Loads the next shelves while the sentinel is still 600px above the bottom;
+  // after a failed page it waits for Try Again rather than retrying every scroll.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !feedHasMore || feedMoreError) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !feedLoadingMore) loadMoreFeed();
+      },
+      { root: document.querySelector('.view'), rootMargin: '600px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [feedHasMore, feedLoadingMore, feedMoreError, loadMoreFeed, homeFeed.length]);
 
   return (
-    <div className="page">
-      <h1 className="hero-title">{greeting()}</h1>
-      <p className="hero-sub">
-        {auth.authed ? `Signed in${auth.account?.name ? ` as ${auth.account.name}` : ''}` : 'What are you listening to?'}
-      </p>
+    <div className="page home-page">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: 'spring', damping: 24, stiffness: 320 }}
+      >
+        <h1 className="hero-title">{greeting()}</h1>
+        <p className="hero-sub">
+          {auth.authed ? `Signed in${auth.account?.name ? ` as ${auth.account.name}` : ''}` : 'What are you listening to?'}
+        </p>
+      </motion.div>
 
-      {!auth.authed && recents.length > 0 && (
-        <section className="feed-section">
-          <h2 className="section-title">Recently played</h2>
-          <div className="feed-row">
-            {recents.slice(0, 8).map((t) => (
-              <FeedCard
-                key={t.videoId}
-                item={{ id: t.videoId, kind: 'song', title: t.title, subtitle: t.author, thumb: t.thumb }}
-              />
-            ))}
-          </div>
-        </section>
+      {error && (
+        <div className="home-error" role="alert">
+          <span>Something broke: {error}</span>
+          <button className="ghost-btn" onClick={refreshHome}>
+            Retry
+          </button>
+        </div>
       )}
+
+      <SpeedDials />
 
       {homeState === 'loading' && <div className="hint">Loading your feed…</div>}
 
-      {homeFeed.map((section) => (
-        <Shelf key={section.title} section={section} />
+      {homeFeed.map((section, i) => (
+        <Shelf key={`${section.title}-${i}`} section={section} />
       ))}
+
+      <div ref={sentinel} aria-hidden="true" />
+      {feedLoadingMore && <ShelfSkeleton />}
+      {feedMoreError && (
+        <div className="home-error" role="alert">
+          <span>Couldn't load the next shelves.</span>
+          <button className="ghost-btn" onClick={loadMoreFeed}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {homeState === 'ready' && homeFeed.length === 0 && recents.length === 0 && (
         <div className="home-hints">

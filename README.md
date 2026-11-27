@@ -1,0 +1,151 @@
+<div align="center">
+
+# Wavy
+
+**A niche, professional YouTube Music desktop player — built like a native app, finished like a studio product.**
+
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-131318?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.com/)
+[![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tests](https://img.shields.io/badge/tests-92%20passing-2EA043?style=flat-square)](#development)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-D22128?style=flat-square)](./LICENSE)
+
+</div>
+
+---
+
+Wavy streams your YouTube Music library in a dedicated desktop shell: a glass sidebar, an art-derived full player, a real queue you can edit mid-flight, synced lyrics, and a phase-locked AutoMix engine that blends tracks on the audio clock. No web-view wrapper around youtube.com — the renderer, playback graph, and provider layer are all first-party code.
+
+## Highlights
+
+- **Real streaming, not an iframe.** A [youtubei.js](https://github.com/LuanRT/YouTube.js)-based provider resolves full-range audio with a BotGuard PO-token factory running in a hidden Chromium window, with a multi-tier artwork/thumbnail fallback chain and a stream cache.
+- **Google sign-in.** Cookie-managed authentication unlocks your account's playlists, likes and Premium-dependent formats.
+- **A queue you can drive.** Append, reorder, remove and jump; a sheet-over-player queue panel keeps playback continuous while you edit.
+- **Synced lyrics with karaoke timing.** A provider registry picks the best source automatically, tiered by alignment quality — syllable > word > line.
+- **AutoMix.** A port of [David Finnegan's AutoMix engine](https://github.com/heydavidf/automix) (adapted for the web via [BitChord](https://github.com/kushagrasinghx/BitChord)): beat/bar/phrase grids, phase-locked decks, equal-power blends, bass swaps, and a Signalsmith-stretch loop mix for short outgoing tracks. Crossfade length and transition style are configurable per session.
+- **Design that holds up.** Mochy-derived design tokens, Space Grotesk display type, artwork-sampled palettes with luminosity clamping, and a progressive-blur edge dissolve. Motion runs on one spring vocabulary with an adjustable speed dial; every glass effect can be switched off for high-refresh displays.
+
+## Features
+
+### Playback
+- Gapless-adjacent streaming with a cached, validated stream source per track
+- Shuffle, repeat (off / all / one), like, volume with store-authoritative sync
+- AutoDJ, automix transitions and manual crossfade, all on the Web Audio clock
+- Audio output device picker, session restore, and a lossless format path for Premium accounts
+
+### Browsing
+- Home feed shelves, full search with suggestions, library and collection views
+- Context menus and track menus everywhere; keyboard-first navigation throughout
+
+### Player
+- Single always-mounted player with two presentation states (mini and full) — no mount races, no flaky back button
+- Art-derived aurora backdrop, keyboard controls, space-efficient mini-player centering
+
+### Ergonomics
+- Full keyboard shortcuts sheet (`?`), text-field-safe global bindings
+- Settings for animation speed, blur effects, audio output, crossfade and transition style
+
+<details>
+<summary><strong>Keyboard shortcuts</strong></summary>
+
+| Key | Action |
+| --- | --- |
+| <kbd>Space</kbd> | Play / pause |
+| <kbd>←</kbd> / <kbd>→</kbd> | Seek 5 seconds |
+| <kbd>Ctrl</kbd> + <kbd>←</kbd> / <kbd>→</kbd> | Previous / next track |
+| <kbd>Ctrl</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> | Volume up / down |
+| <kbd>M</kbd> | Mute / unmute |
+| <kbd>L</kbd> | Like the current track |
+| <kbd>S</kbd> | Shuffle |
+| <kbd>R</kbd> | Repeat off / all / one |
+| <kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>F</kbd> | Jump to search |
+| <kbd>Q</kbd> | Show or hide the queue |
+| <kbd>Esc</kbd> | Close player / menu / go back |
+| <kbd>?</kbd> | Shortcut sheet |
+
+</details>
+
+## Tech stack
+
+| Layer | Tools |
+| --- | --- |
+| Shell | Electron 45, electron-vite, TypeScript 5.8 |
+| UI | React 19, Zustand 5, Framer Motion 14 |
+| Audio | Web Audio API, AudioWorklets, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/stretch), [essentia.js](https://github.com/MTG/essentia.js) |
+| Streaming | [youtubei.js](https://github.com/LuanRT/YouTube.js), [bgutils-js](https://github.com/LuanRT/BgUtils) PO tokens, multi-source stream resolver |
+| Quality | oxlint, Vitest (92 tests), `tsc --noEmit` |
+
+## Getting started
+
+**Prerequisites:** [Node.js](https://nodejs.org/) 20+ and npm 10+.
+
+```bash
+git clone https://github.com/indranil098/wavy.git
+cd wavy
+npm install
+npm run dev
+```
+
+The app launches in development mode with hot reload for both the main and renderer processes.
+
+### Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the app in development with hot reload |
+| `npm run dev:debug` | Dev mode with inspector and sourcemaps attached |
+| `npm run build` | Production build to `out/` |
+| `npm start` | Run the production build |
+| `npm run check` | Typecheck + lint + full test suite |
+| `npm run test` | Vitest suite |
+| `npm run lint` | oxlint |
+
+## Project structure
+
+```
+src/
+├── main/             # Electron main process
+│   ├── providers/    # youtube.ts, auth.ts, lyrics*.ts, poToken.ts, streamSources.ts
+│   ├── analysis/     # offline track analysis (essentia) for AutoMix planning
+│   ├── library.ts    # persisted library + session state
+│   ├── ipc.ts        # typed IPC surface
+│   └── resolver.ts   # stream / artwork resolution pipeline
+├── preload/          # context-isolated bridge
+├── renderer/
+│   └── src/
+│       ├── components/   # Player, QueuePanel, Home, Search, Library, …
+│       ├── audio/        # Web Audio engine, decks, crossfade
+│       │   └── automix/  # phase-locked blending engine (see NOTICE.md)
+│       └── styles/       # design tokens + app stylesheet
+└── shared/           # types shared across processes
+```
+
+## How streaming works
+
+1. `youtube.ts` talks to YouTube Music's InnerTube API through youtubei.js.
+2. `poToken.ts` runs a [bgutils-js](https://github.com/LuanRT/BgUtils) factory in a hidden Chromium window so BotGuard challenges are solved with a real browser fingerprint.
+3. `streamSources.ts` probes and ranks stream URLs, then `resolver.ts` hands the winning source to the renderer with a per-track cache entry so seeks and re-plays don't re-resolve.
+4. The renderer's audio graph owns playback; the main process stays out of the sample path.
+
+## AutoMix licensing note
+
+`src/renderer/src/audio/automix/` derives from the [AutoMix](https://github.com/heydavidf/automix) engine (AGPL-3.0-only, © David Finnegan) as adapted for the web by [BitChord](https://github.com/kushagrasinghx/BitChord). See [NOTICE.md](src/renderer/src/audio/automix/NOTICE.md) for what was ported and what was changed. Because of this, Wavy is distributed under **AGPL-3.0-only**.
+
+## Disclaimer
+
+Wavy is an unofficial client. It is not affiliated with, endorsed by, or connected to YouTube or Google in any way. All audio is streamed from YouTube Music; artists and rights holders are compensated through YouTube's own reporting. Please respect YouTube's Terms of Service — this project is for personal use.
+
+## Contributing
+
+PRs are welcome. Before opening one:
+
+```bash
+npm run check   # typecheck + lint + tests — everything must stay green
+```
+
+Keep the existing conventions: typed IPC surfaces, store-authoritative state, and one spring vocabulary for motion.
+
+## License
+
+Distributed under the [GNU Affero General Public License v3.0](./LICENSE). See [NOTICE.md](src/renderer/src/audio/automix/NOTICE.md) for the AutoMix attribution that drives this choice.

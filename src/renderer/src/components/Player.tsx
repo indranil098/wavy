@@ -1,9 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
+import { paletteThumb, trackThumb, upscaleThumb } from '../../../shared/thumbs';
 import { Icon } from './Icons';
 import { QueuePanel } from './QueuePanel';
+import { TrackMenu } from './TrackMenu';
+import { anchorFromEvent, openTrackMenu } from './ContextMenu';
 
 function fmtTime(sec: number): string {
   if (!Number.isFinite(sec)) return '0:00';
@@ -33,23 +37,20 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   return [h * 60, s, l];
 }
 
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  h /= 360;
-  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const f = (t: number) => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
-}
-
 const css = (r: number, g: number, b: number) => `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+
+/**
+ * Mochy rule: one artwork powers the whole identity. The extracted dominant
+ * colour becomes the app accent (buttons, active states, chips) via CSS vars,
+ * with the fixed token palette as fallback until a track loads.
+ */
+function applyArtAccent(pal: Palette): void {
+  const m = pal.c1.match(/(\d+),\s*(\d+),\s*(\d+)/);
+  if (!m) return;
+  const root = document.documentElement.style;
+  root.setProperty('--accent', pal.c1);
+  root.setProperty('--accent-rgb', `${m[1]}, ${m[2]}, ${m[3]}`);
+}
 
 function hueOf(r: number, g: number, b: number): number {
   const [h] = rgbToHsl(r, g, b);
@@ -60,9 +61,19 @@ function hueOf(r: number, g: number, b: number): number {
  * Album-art palette: dominant-color bucketing on a tiny canvas (keeps distinct
  * hues instead of averaging busy covers into mud), then pear-desktop's
  * luminosity clamp. Second tone via hue shift. Neutral fallback on failure.
+ * Results are cached per videoId — extraction is expensive and a re-render of
+ * the same track must not recompute (or flash the previous track's colours).
  */
+const paletteCache = new Map<string, Palette>();
+
 async function extractPalette(src: string | undefined, videoId?: string): Promise<Palette> {
-  // images are proxied as data-URLs through main — canvas can never be tainted
+  if (videoId) {
+    const hit = paletteCache.get(videoId);
+    if (hit) return hit;
+  }
+  // small artwork is plenty for a 24px sampling canvas — the 544px data-URL
+  // used to be fetched and decoded just to be averaged into 576 pixels
+  const paletteSrc = paletteThumb(src);
   const load = async (url: string) => {
     const dataUrl = await window.wavy.imgdata(url);
     return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -74,7 +85,7 @@ async function extractPalette(src: string | undefined, videoId?: string): Promis
   };
 
   const candidates = [
-    ...(src ? [src] : []),
+    ...(paletteSrc ? [paletteSrc] : []),
     ...(videoId ? [`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`] : [])
   ];
 
@@ -126,7 +137,15 @@ async function extractPalette(src: string | undefined, videoId?: string): Promis
         if (lum <= 0.26) break;
         r2 *= 0.84; g2 *= 0.84; b2 *= 0.84;
       }
-      return { c1: css(r1, g1, b1), c2: css(r2, g2, b2) };
+      const pal = { c1: css(r1, g1, b1), c2: css(r2, g2, b2) };
+      if (videoId) {
+        paletteCache.set(videoId, pal);
+        if (paletteCache.size > 120) {
+          const oldest = paletteCache.keys().next().value;
+          if (oldest !== undefined) paletteCache.delete(oldest);
+        }
+      }
+      return pal;
     } catch {
       continue; // tainted canvas or dead URL — try next
     }
@@ -135,11 +154,20 @@ async function extractPalette(src: string | undefined, videoId?: string): Promis
 }
 
 /** Artwork with a fallback chain — yt3 thumb → i.ytimg variants. */
-function SmartArt({ track, className }: { track: Track; className: string }) {
+function SmartArt({
+  track,
+  className,
+  layoutId
+}: {
+  track: Track;
+  className: string;
+  /** framer shared-element id — the mini pill's art morphs into the full player's */
+  layoutId?: string;
+}) {
   const srcs = useMemo(
     () =>
       [
-        track.thumb,
+        upscaleThumb(track.thumb),
         `https://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg`,
         `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
         `https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`
@@ -149,13 +177,36 @@ function SmartArt({ track, className }: { track: Track; className: string }) {
   const [idx, setIdx] = useState(0);
   useEffect(() => setIdx(0), [srcs]);
   return (
-    <img
+    <motion.img
+      layoutId={layoutId}
       className={className}
       src={srcs[Math.min(idx, srcs.length - 1)]}
       onError={() => setIdx((v) => v + 1)}
       draggable={false}
       alt=""
     />
+  );
+}
+
+/**
+ * Apple-Music-style backdrop: four copies of the artwork at 112/82/54/34% of
+ * the viewport, each spinning or orbiting at its own rate, then blurred and
+ * oversaturated into a drifting field of the cover's own colours. Apple's web
+ * player layers 125/80/50/25% copies and twists each in a shader; rotation
+ * plus a long blur stands in for the twist at a fraction of the cost.
+ */
+function ArtGradient({ track, active }: { track: Track; active: boolean }) {
+  const art = useMemo(() => trackThumb(track), [track.videoId, track.thumb]);
+  return (
+    <div
+      className={`player-gradient ${active ? '' : 'is-idle'}`}
+      style={{ '--art': `url("${art}")` } as React.CSSProperties}
+    >
+      <i className="g1" />
+      <i className="g2" />
+      <i className="g3" />
+      <i className="g4" />
+    </div>
   );
 }
 
@@ -332,6 +383,8 @@ export function Player() {
   const shuffle = useStore((s) => s.shuffle);
   const repeat = useStore((s) => s.repeat);
   const liked = useStore((s) => (track ? !!s.likes[track.videoId] : false));
+  // subscribed (not getState) so the two-column split appears the moment lyrics land
+  const hasLyrics = useStore((s) => s.lyricsState === 'ready' && s.lyrics.length > 0);
   const toggle = useStore((s) => s.toggle);
   const next = useStore((s) => s.next);
   const prev = useStore((s) => s.prev);
@@ -341,16 +394,90 @@ export function Player() {
   const cycleRepeat = useStore((s) => s.cycleRepeat);
   const toggleLike = useStore((s) => s.toggleLike);
   const setExpanded = useStore((s) => s.setExpanded);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const openCollection = useStore((s) => s.openCollection);
+  // separate flags: one shared flag used to mount BOTH the mini popover and
+  // the full-screen drawer at once (one visible, one invisible-but-clickable)
+  const [miniQueueOpen, setMiniQueueOpen] = useState(false);
+  const [fullQueueOpen, setFullQueueOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(() => {
+    try {
+      return localStorage.getItem('wavy-lyrics-open') !== '0';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleLyrics = () => {
+    setLyricsOpen((open) => {
+      const next = !open;
+      try {
+        localStorage.setItem('wavy-lyrics-open', next ? '1' : '0');
+      } catch {
+        // a broken localStorage must not take the player down with it
+      }
+      return next;
+    });
+  };
+
+  // Q toggles the queue sheet whatever size the player is in. Keeping the
+  // listener in the player means the shortcut follows the queue's real state.
+  useEffect(() => {
+    if (!track) return;
+    const onToggleQueue = () => {
+      if (expanded) setFullQueueOpen((open) => !open);
+      else setMiniQueueOpen((open) => !open);
+    };
+    window.addEventListener('wavy:toggle-queue', onToggleQueue);
+    return () => window.removeEventListener('wavy:toggle-queue', onToggleQueue);
+  }, [expanded, track]);
+
+  // outside click + Escape dismiss the mini popover; without it the 320×420
+  // region swallowed clicks aimed at the cards underneath
+  useEffect(() => {
+    if (!miniQueueOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target;
+      // target can be document on non-element hits — that's outside, close
+      if (t instanceof Element && (t.closest('.queue-pop') || t.closest('.player-queue-btn'))) return;
+      setMiniQueueOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMiniQueueOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [miniQueueOpen]);
+
+  // one queue surface at a time: the pill's popover belongs to the pill, the
+  // drawer belongs to the full player, and neither should reappear stale
+  useEffect(() => {
+    if (expanded) setMiniQueueOpen(false);
+    else setFullQueueOpen(false);
+  }, [expanded]);
 
   const [pal, setPal] = useState<Palette>(FALLBACK);
   const thumb = track?.thumb;
   const videoId = track?.videoId;
 
   useEffect(() => {
+    // never show the previous track's colours — reset first, then reuse the
+    // cached palette when we have one
+    const cached = videoId ? paletteCache.get(videoId) : undefined;
+    setPal(cached ?? FALLBACK);
+    if (cached) {
+      applyArtAccent(cached);
+      return;
+    }
     let alive = true;
     extractPalette(thumb, videoId).then((p) => {
-      if (alive) setPal(p);
+      if (alive) {
+        setPal(p);
+        applyArtAccent(p);
+      }
     });
     return () => {
       alive = false;
@@ -358,14 +485,97 @@ export function Player() {
   }, [thumb, videoId]);
 
   useEffect(() => {
-    audio.volume = volume;
+    // loudness: element volume before the graph exists (follows device changes
+    // natively), master gain after — the store handles both paths
+    useStore.getState().setVolume(volume);
   }, [volume, track?.videoId]);
+
+  // Desktop media controls: once Chromium has metadata, Windows/macOS show the
+  // song in the system media overlay and route hardware play/next keys here.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!track) return;
+    const art = trackThumb(track);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.author,
+        album: track.album ?? '',
+        artwork: art ? [{ src: art, sizes: '544x544' }] : []
+      });
+    } catch {
+      // older Chromium without MediaMetadata — nothing to do
+    }
+  }, [track]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const handlers: [MediaSessionAction, (d: MediaSessionActionDetails) => void][] = [
+      ['play', () => { const s = useStore.getState(); if (!s.playing) s.toggle(); }],
+      ['pause', () => { const s = useStore.getState(); if (s.playing) s.toggle(); }],
+      ['previoustrack', () => useStore.getState().prev()],
+      ['nexttrack', () => useStore.getState().next()],
+      [
+        'seekto',
+        (d) => {
+          if (typeof d.seekTime === 'number') useStore.getState().seek(Math.max(0, d.seekTime));
+        }
+      ],
+      ['seekbackward', () => { const s = useStore.getState(); s.seek(Math.max(0, s.time - 10)); }],
+      [
+        'seekforward',
+        () => {
+          const s = useStore.getState();
+          s.seek(Math.min(s.duration || s.time + 10, s.time + 10));
+        }
+      ]
+    ];
+    try {
+      for (const [action, handler] of handlers) ms.setActionHandler(action, handler);
+    } catch {
+      // unsupported action — keep the rest
+    }
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          ms.setActionHandler(action, null);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  }, [playing]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(Math.max(time, 0), duration)
+      });
+    } catch {
+      // some sources report a duration before the stream settles
+    }
+  }, [time, duration]);
 
   if (!track) return null;
 
   const dur = duration || track.duration || 0;
   const fill = dur ? Math.min(100, (time / dur) * 100) : 0;
-  const hasLyrics = useStore.getState().lyricsState === 'ready';
+
+  const openCurrentMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openTrackMenu(track, anchorFromEvent(e), { nowPlaying: true });
+  };
 
   const qualityLabel = !quality
     ? '—'
@@ -375,12 +585,28 @@ export function Player() {
 
   return (
     <div
-      className={`player ${expanded ? 'is-full' : 'is-mini'} ${hasLyrics ? 'has-lyrics' : ''}`}
-      onClick={!expanded ? () => setExpanded(true) : undefined}
+      className={`player ${expanded ? 'is-full' : 'is-mini'} ${hasLyrics && lyricsOpen ? 'has-lyrics' : ''}`}
+      onClick={
+        !expanded
+          ? (e) => {
+              // the pill opens on its background, art, or title — never when
+              // the click belonged to one of its controls (or the menu that
+              // those controls can spawn above it)
+              const target = e.target instanceof Element ? e.target : null;
+              if (target?.closest('button, input, .track-menu, .queue-anchor')) return;
+              setExpanded(true);
+            }
+          : undefined
+      }
     >
-      {/* mini presentation */}
-      <div className="player-mini">
-        <SmartArt track={track} className="player-mini-art" />
+      {/* mini presentation — the pill bar; its artwork is the shared element */}
+      <motion.div
+        className="player-mini"
+        onContextMenu={openCurrentMenu}
+        animate={{ opacity: expanded ? 0 : 1, y: expanded ? 14 : 0, scale: expanded ? 0.94 : 1 }}
+        transition={{ type: 'spring', damping: 20, stiffness: 260, mass: 0.9 }}
+      >
+        {!expanded && <SmartArt track={track} className="player-mini-art" layoutId="wavy-art" />}
         <div className="player-mini-meta">
           <span className="player-mini-title">{track.title}</span>
           <span className="player-mini-author">{track.author}</span>
@@ -407,67 +633,148 @@ export function Player() {
         </button>
         <button
           className="ctl ctl-dim player-queue-btn"
-          aria-label="Up next"
+          aria-label="Queue"
+          aria-expanded={miniQueueOpen}
           onClick={(e) => {
             e.stopPropagation();
-            setQueueOpen((v) => !v);
+            setMiniQueueOpen((v) => !v);
           }}
         >
-          <Icon name="library" size={17} />
+          <Icon name="queue" size={17} />
         </button>
-        {queueOpen && (
-          <div className="queue-anchor">
-            <QueuePanel onClose={() => setQueueOpen(false)} className="queue-pop" />
-          </div>
-        )}
-      </div>
+        <TrackMenu track={track} label="More options for this song" buttonClassName="player-more-btn" />
+        <AnimatePresence>
+          {miniQueueOpen && (
+            <motion.div
+              className="queue-anchor"
+              initial={{ opacity: 0, y: 10, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ type: 'spring', damping: 20, stiffness: 320, mass: 0.9 }}
+            >
+              <QueuePanel onClose={() => setMiniQueueOpen(false)} className="queue-pop" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
 
-      {/* full presentation — Apple Music full-screen layout */}
-      <div className="player-full">
-        {/* living backdrop, tinted by the artwork */}
+      {/* full presentation — Mochy "the bar IS the player": the pill's artwork
+          morphs into the hero art via the shared layoutId */}
+      <motion.div
+        className="player-full"
+        animate={{ opacity: expanded ? 1 : 0, scale: expanded ? 1 : 1.02 }}
+        initial={false}
+        transition={{ type: 'spring', damping: 22, stiffness: 240, mass: 0.9 }}
+      >
+        {/* the artwork gradient fades in only after the morph settles — four
+            90px blurs painting mid-spring is the lag */}
         <div className="player-backdrop" aria-hidden="true">
-          <div
-            className="player-wash"
-            style={{ background: `linear-gradient(160deg, ${pal.c1} 0%, ${pal.c2} 55%, #0b0b0f 130%)` }}
-          />
-          <div className="player-aurora">
-            <i style={{ background: `radial-gradient(closest-side, ${pal.c1}, transparent 70%)` }} />
-            <i style={{ background: `radial-gradient(closest-side, ${pal.c2}, transparent 70%)` }} />
-            <i style={{ background: `radial-gradient(closest-side, ${pal.c1}, transparent 70%)` }} />
-            <i style={{ background: `radial-gradient(closest-side, ${pal.c2}, transparent 70%)` }} />
-          </div>
+          <motion.div
+            className="player-gradient-wrap"
+            initial={false}
+            animate={{ opacity: expanded ? 1 : 0 }}
+            transition={{ delay: expanded ? 0.28 : 0, duration: 0.55, ease: 'easeOut' }}
+          >
+            <AnimatePresence initial={false}>
+              <motion.div
+                key={track.videoId}
+                className="player-gradient-fade"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.9, ease: 'easeInOut' }}
+              >
+                <ArtGradient track={track} active={expanded} />
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
+          <div className="player-flat" style={{ background: pal.c1 }} />
           <div className="player-scrim" />
         </div>
 
         {/* top bar */}
         <header className="player-topbar">
-          <button className="player-close" aria-label="Back" onClick={() => setExpanded(false)}>
-            <Icon name="chevronDown" size={22} />
+          <button className="player-close" aria-label="Close player" onClick={() => setExpanded(false)}>
+            <Icon name="close" size={18} />
           </button>
           <div className="player-nowplaying">
             <span className="np-eyebrow">Now playing</span>
             <span className="np-album">{track.album ?? track.author}</span>
           </div>
-          <div className="player-topbar-spacer" />
-          <button
-            className="player-queue-full ctl ctl-dim"
-            aria-label="Up next"
-            onClick={() => setQueueOpen((v) => !v)}
-          >
-            <Icon name="library" size={20} />
-          </button>
-          {queueOpen && <QueuePanel onClose={() => setQueueOpen(false)} className="queue-drawer" />}
+          <div className="player-topbar-actions">
+            {hasLyrics && (
+              <button
+                className={`ctl ctl-dim player-topbar-btn ${lyricsOpen ? 'is-accent' : ''}`}
+                aria-label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+                aria-pressed={lyricsOpen}
+                title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+                onClick={toggleLyrics}
+              >
+                <Icon name="lyrics" size={19} />
+              </button>
+            )}
+            <button
+              className="player-queue-full ctl ctl-dim player-topbar-btn"
+              aria-label="Queue"
+              aria-expanded={fullQueueOpen}
+              title="Queue"
+              onClick={() => setFullQueueOpen((v) => !v)}
+            >
+              <Icon name="queue" size={19} />
+            </button>
+            <TrackMenu track={track} label="More options for this song" buttonClassName="player-more-btn player-topbar-more" />
+          </div>
         </header>
 
         {/* body */}
         <div className="player-body">
           <div className="player-left">
-            <SmartArt track={track} className="player-art" />
+            {expanded && <SmartArt track={track} className="player-art" layoutId="wavy-art" />}
             <div className="player-meta">
-              <div className="player-meta-text">
+              <div className="player-meta-text" onContextMenu={openCurrentMenu}>
                 <span className="player-title">{track.title}</span>
                 <span className="player-author">
-                  {track.album ? `${track.album} · ${track.author}` : track.author}
+                  {track.authorId ? (
+                    <button
+                      type="button"
+                      className="row-link"
+                      title={`Open ${track.author}`}
+                      onClick={() => {
+                        setExpanded(false);
+                        openCollection({
+                          id: track.authorId!,
+                          kind: 'artist',
+                          title: track.author,
+                          subtitle: 'Artist'
+                        });
+                      }}
+                    >
+                      {track.author}
+                    </button>
+                  ) : (
+                    track.author
+                  )}
+                  {track.album && track.albumId && (
+                    <>
+                      <span className="row-dot"> · </span>
+                      <button
+                        type="button"
+                        className="row-link"
+                        title={`Open ${track.album}`}
+                        onClick={() => {
+                          setExpanded(false);
+                          openCollection({
+                            id: track.albumId!,
+                            kind: 'album',
+                            title: track.album!,
+                            subtitle: 'Album'
+                          });
+                        }}
+                      >
+                        {track.album}
+                      </button>
+                    </>
+                  )}
                 </span>
               </div>
               <div className="player-meta-actions">
@@ -542,7 +849,37 @@ export function Player() {
             <Lyrics />
           </div>
         </div>
-      </div>
+      </motion.div>
+
+      {/* the queue sheet is a sibling of the player, never a child: the player
+          animates with transforms, and a transformed ancestor becomes the
+          containing block for position: fixed — that is what clipped the
+          drawer to a strip inside the top bar. */}
+      <AnimatePresence>
+        {expanded && fullQueueOpen && (
+          <motion.div
+            key="queue-backdrop"
+            className="queue-sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setFullQueueOpen(false)}
+          />
+        )}
+        {expanded && fullQueueOpen && (
+          <motion.div
+            key="queue-sheet"
+            className="queue-sheet"
+            initial={{ x: '104%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '104%' }}
+            transition={{ type: 'spring', stiffness: 320, damping: 34, mass: 0.9 }}
+          >
+            <QueuePanel onClose={() => setFullQueueOpen(false)} className="queue-drawer" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

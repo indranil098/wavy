@@ -6,7 +6,6 @@ import {
   parseLrc,
   parseTtml,
   similarity,
-  ttmlTimeMs,
   type LyricsQuery,
   type LyricsSource
 } from './lyricsUtil';

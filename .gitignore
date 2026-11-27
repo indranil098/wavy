@@ -5,3 +5,10 @@ dist/
 .DS_Store
 npm-debug.log*
 dev.log
+
+# internal agent tooling
+.agents/
+.claude/
+.commandcode/
+agent/
+skills-lock.json

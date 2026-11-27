@@ -1,5 +1,7 @@
 import { Innertube, Platform } from 'youtubei.js';
 import type { Track, QualityInfo, StreamInfo } from '../../shared/types';
+import { widestThumb, upscaleThumb, type ThumbLike } from '../../shared/thumbs';
+import { pickKind, textOf, type FeedItem, type FeedSection } from '../../shared/feed';
 import { mintContentPot } from './poToken';
 import { storedCookie } from './auth';
 
@@ -32,45 +34,113 @@ export function isSignedIn(): boolean {
   return !!storedCookie();
 }
 
+/**
+ * Ask YouTube whether the stored cookie is still a live session.
+ *
+ * A bare `account_menu` call is NOT a valid probe: without SAPISIDHASH the
+ * server answers `logged_in:"0"` even for a perfectly good session, so using
+ * it as the check signed the user out on every launch. youtubei.js builds the
+ * proper authenticated context, so trust its session flag instead.
+ */
+export async function isSessionValid(cookieOverride?: string): Promise<boolean> {
+  const cookie = cookieOverride ?? storedCookie();
+  if (!cookie) return false;
+  try {
+    const client = await Innertube.create({ cookie });
+    return client.session.logged_in;
+  } catch {
+    return false;
+  }
+}
+
 /** Best-effort account profile via YouTube Music itself (only when signed in). */
 export async function getClientAccountInfo(): Promise<{ name: string; email: string; thumb: string } | null> {
   const cookie = storedCookie();
   if (!cookie) return null;
   try {
     const client = await Innertube.create({ cookie });
+    // AccountInfo exposes `contents` → AccountItemSection.contents[AccountItem];
+    // the profile lives on snake_case object fields, not `name`/`thumbnail`.
     const info = (await client.account.getInfo()) as unknown as {
-      name?: string;
-      email?: string;
-      thumbnail?: { contents?: Array<{ url: string }> } | { url?: string };
+      contents?: {
+        contents?: Array<{
+          account_name?: { toString(): string };
+          account_byline?: { toString(): string };
+          account_photo?: Array<{ url?: string; width?: number }>;
+        }>;
+      };
     };
-    const thumb =
-      (info.thumbnail as { contents?: Array<{ url: string }> } | undefined)?.contents?.slice(-1)[0]?.url ?? '';
-    return {
-      name: info.name ?? 'YouTube Music account',
-      email: info.email ?? '',
-      thumb
-    };
+    const item = info.contents?.contents?.find((c) => c.account_name);
+    const name = item?.account_name?.toString?.()?.trim();
+    if (name) {
+      const photo = widestThumb(item?.account_photo);
+      return {
+        name,
+        email: item?.account_byline?.toString?.()?.trim() ?? '',
+        // account photos arrive as s48/s88 variants — request a crisp size
+        thumb: upscaleThumb(photo) ?? ''
+      };
+    }
+    console.warn('[wavy] account getInfo had no AccountItem; using account_menu');
   } catch (err) {
     console.error('[wavy] account info failed:', String(err).slice(0, 120));
   }
-  // youtube.js can fail to parse YTM's account page — scrape the profile from
-  // the page itself using the auth session's cookies
+  return accountInfoFromClient(cookie);
+}
+
+/**
+ * Fallback: call the InnerTube account menu through an authenticated client.
+ * A raw fetch with a bare Cookie header is rejected (no SAPISIDHASH), so the
+ * request has to go through youtubei.js, which signs it properly.
+ */
+async function accountInfoFromClient(
+  cookie: string
+): Promise<{ name: string; email: string; thumb: string } | null> {
   try {
-    const { authSession } = await import('./auth');
-    const ses = authSession();
-    const res = await ses.fetch('https://music.youtube.com/', {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    if (res.ok) {
-      const html = await res.text();
-      const name = html.match(/"accountName"\s*:\s*"([^"]+)"/)?.[1] ?? html.match(/"personName"\s*:\s*"([^"]+)"/)?.[1];
-      const email = html.match(/"email"\s*:\s*"([^"]+@[^"]+)"/)?.[1] ?? '';
-      if (name) return { name, email, thumb: '' };
-    }
-  } catch {
-    /* fall through */
+    const client = await Innertube.create({ cookie });
+    if (!client.session.logged_in) return null;
+    const response = (await client.actions.execute('/account/account_menu', {
+      client: 'WEB_REMIX',
+      parse: false
+    } as never)) as unknown;
+    const header = findKey(response, 'activeAccountHeaderRenderer') as
+      | {
+          accountName?: { runs?: Array<{ text?: string }> };
+          email?: { runs?: Array<{ text?: string }> };
+          accountPhoto?: { thumbnails?: Array<{ url?: string; width?: number }> };
+        }
+      | undefined;
+    const name = header?.accountName?.runs?.[0]?.text?.trim();
+    if (!name) return null;
+    const photo = widestThumb(header?.accountPhoto?.thumbnails);
+    return {
+      name,
+      email: header?.email?.runs?.[0]?.text?.trim() ?? '',
+      thumb: upscaleThumb(photo) ?? ''
+    };
+  } catch (err) {
+    console.warn('[wavy] account menu failed:', String(err).slice(0, 120));
+    return null;
   }
-  return null;
+}
+
+/** Depth-limited search for the first object carrying `key`. */
+function findKey(node: unknown, key: string, depth = 0): unknown {
+  if (!node || typeof node !== 'object' || depth > 12) return undefined;
+  if (Array.isArray(node)) {
+    for (const v of node) {
+      const hit = findKey(v, key, depth + 1);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  const obj = node as Record<string, unknown>;
+  if (key in obj) return obj[key];
+  for (const v of Object.values(obj)) {
+    const hit = findKey(v, key, depth + 1);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------- search
@@ -88,126 +158,814 @@ function flattenSongs(result: {
   return out;
 }
 
-// Thumbnails come as small (w60-h60); upscale the URL pattern for real covers.
-function upscaleThumb(url: string): string {
-  return url.replace(/=w\d+-h\d+/, '=w544-h544');
+/** Every section of a full search — ItemSection (flat list), MusicShelf, MusicCardShelf. */
+function flattenShelves(result: {
+  contents?: Array<{ type?: string; title?: unknown; contents?: unknown[] }>;
+}): Array<{ type: string; title: string; contents: unknown[] }> {
+  const out: Array<{ type: string; title: string; contents: unknown[] }> = [];
+  for (const shelf of result.contents ?? []) {
+    const type = String(shelf.type ?? '');
+    if (type === 'MusicShelf' || type === 'ItemSection' || type === 'MusicCardShelf') {
+      out.push({
+        type,
+        title: textOf(shelf.title).trim(),
+        contents: Array.isArray(shelf.contents) ? shelf.contents : []
+      });
+    }
+  }
+  return out;
 }
 
+/** The kind of a search row from its item_type; videos and podcasts never map. */
+function searchKindOf(itemType: unknown): SearchItem['kind'] | null {
+  const t = String(itemType ?? '').trim().toLowerCase();
+  // YouTube types plenty of ordinary songs as 'video'; the view-count check
+  // in mapSearchItem is what really separates a music video from a song.
+  if (t === 'song' || t === 'video') return 'song';
+  if (t === 'album') return 'album';
+  if (t === 'artist' || t === 'library_artist') return 'artist';
+  if (t === 'playlist' || t === 'mix') return 'playlist';
+  // podcasts never enter an audio-only app
+  return null;
+}
 
-// ------------------------------------------------------------ home feed
+/** A search row as a typed item — audio-only: videos never map. */
+function mapSearchItem(raw: unknown): { kind: SearchItem['kind']; item: SearchItem } | null {
+  const t = raw as {
+    id?: string;
+    title?: unknown;
+    name?: string;
+    subtitle?: unknown;
+    item_type?: unknown;
+    views?: unknown;
+    artists?: Array<{ name?: string; channel_id?: string }>;
+    author?: unknown;
+    album?: { name?: string; id?: string } | null;
+    duration?: { seconds?: number };
+    thumbnail?: { contents?: Array<{ url: string; width?: number }> } | Array<{ url: string; width?: number }>;
+    thumbnails?: Array<{ url: string; width?: number }>;
+  };
+  const id = t.id;
+  // Artist rows leave title empty and put the channel name in `name`.
+  const title =
+    (typeof t.title === 'string' ? t.title.trim() : textOf(t.title).trim()) ||
+    (typeof t.name === 'string' ? t.name.trim() : '');
+  if (!id || !title) return null;
+  const kind = searchKindOf(t.item_type);
+  if (!kind) return null;
+  if (typeof t.views === 'string' && t.views.trim() !== '') return null;
+  const author = t.artists?.[0]?.name ?? (kind === 'artist' ? title : (typeof t.author === 'string' ? t.author : '') ?? '');
+  // artist rows subtitle is "Profile • @handle", not an artist name
+  const subtitle = kind === 'artist' ? textOf(t.subtitle).trim() || author : author;
+  const thumbList = Array.isArray(t.thumbnail) ? t.thumbnail : (t.thumbnail?.contents ?? t.thumbnails);
+  const thumb = widestThumb(thumbList);
+  return {
+    kind,
+    item: {
+      id: kind === 'playlist' ? id.replace(/^VL/, '') : id,
+      kind,
+      title,
+      subtitle,
+      thumb: thumb ? upscaleThumb(thumb) : undefined,
+      author,
+      authorId: t.artists?.find((a) => a.channel_id)?.channel_id,
+      duration: t.duration?.seconds,
+      album: t.album?.name,
+      albumId: t.album?.id
+    }
+  };
+}
 
-export interface FeedItem {
+export interface SearchItem {
   id: string;
-  kind: 'song' | 'playlist';
+  kind: 'song' | 'album' | 'artist' | 'playlist';
   title: string;
   subtitle: string;
   thumb?: string;
+  author?: string;
+  authorId?: string;
+  duration?: number;
+  album?: string;
+  albumId?: string;
 }
 
-export interface FeedSection {
-  title: string;
-  items: FeedItem[];
+export interface SearchResults {
+  top: SearchItem[];
+  songs: SearchItem[];
+  albums: SearchItem[];
+  artists: SearchItem[];
+  playlists: SearchItem[];
 }
 
-/** Account-driven YouTube Music home feed: quick picks, listen again, mixes… */
-export async function getHomeFeed(): Promise<FeedSection[]> {
+const SEARCH_CAP = 20;
+
+/**
+ * Full search mapped into kinds — BitChord's grouped results. Videos and
+ * podcasts never map (audio-only app); every kind is capped.
+ */
+export async function searchEverything(query: string): Promise<SearchResults> {
+  if (!query.trim()) return { top: [], songs: [], albums: [], artists: [], playlists: [] };
   const client = await getClient();
-  let feed = (await client.music.getHomeFeed()) as unknown as {
-    sections?: Array<{
-      header?: { asString?: string; title?: { toString(): string } };
-      contents?: Array<Record<string, unknown>>;
-    }>;
-    has_continuation?: boolean;
-    getContinuation?: () => Promise<unknown>;
+  const res = await client.music.search(query);
+  const out: SearchResults = { top: [], songs: [], albums: [], artists: [], playlists: [] };
+  const seen = new Set<string>();
+  const add = (item: SearchItem) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    if (item.kind === 'artist') out.artists.push(item);
+    else if (item.kind === 'album') out.albums.push(item);
+    else if (item.kind === 'playlist') out.playlists.push(item);
+    else out.songs.push(item);
   };
+  for (const shelf of flattenShelves(res as never)) {
+    // MusicCardShelf is YouTube's "Top result" card — its title/subtitle name the kind
+    if (shelf.type === 'MusicCardShelf') {
+      const card = shelf.contents as unknown as Array<Record<string, unknown>>;
+      const cardNode = (shelf as unknown as {
+        on_tap?: { payload?: { videoId?: string } };
+        navigation_endpoint?: { payload?: { videoId?: string; browseId?: string } };
+      });
+      const videoId = cardNode.on_tap?.payload?.videoId ?? cardNode.navigation_endpoint?.payload?.videoId;
+      const browseId = cardNode.navigation_endpoint?.payload?.browseId;
+      const id = browseId ?? videoId;
+      if (id) {
+        const kind: SearchItem['kind'] = /^artist/i.test(shelf.title)
+          ? 'artist'
+          : id.startsWith('MPREb')
+            ? 'album'
+            : id.startsWith('UC')
+              ? 'artist'
+              : videoId
+                ? 'song'
+                : 'playlist';
+        const first = card[0] as
+          | { thumbnails?: Array<{ url: string; width?: number }>; artists?: Array<{ name?: string }> }
+          | undefined;
+        const thumb = first ? widestThumb(first.thumbnails) : undefined;
+        add({
+          id,
+          kind,
+          title: shelf.title,
+          subtitle: first?.artists?.[0]?.name ?? '',
+          thumb: thumb ? upscaleThumb(thumb) : undefined,
+          author: first?.artists?.[0]?.name ?? ''
+        });
+      }
+      // the card's inner rows are real results too
+      for (const raw of shelf.contents) {
+        const mapped = mapSearchItem(raw);
+        if (mapped) add(mapped.item);
+      }
+      continue;
+    }
+    for (const raw of shelf.contents) {
+      const mapped = mapSearchItem(raw);
+      if (mapped) add(mapped.item);
+    }
+  }
+  // BitChord's Top Results: the card, then the leading result of each kind
+  for (const group of [out.songs, out.albums, out.artists, out.playlists]) {
+    const first = group.find((i) => !out.top.some((t) => t.id === i.id));
+    if (first && out.top.length < 3) out.top.push(first);
+  }
+  for (const key of ['songs', 'albums', 'artists', 'playlists'] as const) {
+    out[key] = out[key].slice(0, SEARCH_CAP);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ home feed
+
+export type { FeedItem, FeedSection } from '../../shared/feed';
+
+/**
+ * The paged feed, BitChord-style: the first page paints fast and later pages
+ * arrive through `fetchHomeMore()` while a sentinel is still 600px from the
+ * bottom. The session owns the opaque continuation, the seen-sets for dedupe
+ * and the natural-end tolerance ("did not have any content" = the end).
+ */
+interface FeedSession {
+  continuation: (() => Promise<unknown>) | null;
+  seenIds: Set<string>;
+  seenTitles: Set<string>;
+}
+
+let feedSession: FeedSession | null = null;
+
+export function resetFeedSession(): void {
+  feedSession = null;
+}
+
+interface RawFeedPage {
+  sections?: Array<{ header?: unknown; contents?: Array<Record<string, unknown>> }>;
+  has_continuation?: boolean;
+  getContinuation?: () => Promise<unknown>;
+}
+
+function feedContinuation(feed: RawFeedPage): (() => Promise<unknown>) | null {
+  const next = feed.getContinuation;
+  if (!feed.has_continuation || typeof next !== 'function') return null;
+  // bind — calling the method detached throws on its private #continuation field
+  return () => next.call(feed);
+}
+
+/** First page plus enough continuation pages for a full first paint. */
+export async function fetchHomePage(): Promise<{ shelves: FeedSection[]; hasMore: boolean }> {
+  const client = await getClient();
+  const feed = (await client.music.getHomeFeed()) as unknown as RawFeedPage;
+  const session: FeedSession = { continuation: null, seenIds: new Set(), seenTitles: new Set() };
+  feedSession = session;
+  const shelves: FeedSection[] = [];
+  collectFeedSections(feed.sections ?? [], shelves, session);
+  session.continuation = feedContinuation(feed);
+  // Our feed pages are thin (2-4 shelves each) — a first paint of only those
+  // reads as a broken home. Pull continuation pages until the first paint has
+  // real depth (BitChord's pages are fatter, so their first page suffices).
+  for (let guard = 0; guard < 4 && shelves.length < 8 && session.continuation; guard++) {
+    const page = await doFetchHomeMore();
+    shelves.push(...page.shelves);
+    if (!page.hasMore) break;
+  }
+  return { shelves, hasMore: !!session.continuation };
+}
+
+/** The next page from the held continuation. Empty shelves = the natural end. */
+let homeMoreInflight: Promise<{ shelves: FeedSection[]; hasMore: boolean }> | null = null;
+
+export function fetchHomeMore(): Promise<{ shelves: FeedSection[]; hasMore: boolean }> {
+  if (homeMoreInflight) return homeMoreInflight;
+  homeMoreInflight = doFetchHomeMore().finally(() => {
+    homeMoreInflight = null;
+  });
+  return homeMoreInflight;
+}
+
+async function doFetchHomeMore(): Promise<{ shelves: FeedSection[]; hasMore: boolean }> {
+  const session = feedSession;
+  if (!session?.continuation) return { shelves: [], hasMore: false };
+  const next = session.continuation;
+  session.continuation = null; // consume — concurrent callers get the empty end
+  let feed: RawFeedPage;
+  try {
+    feed = (await next()) as RawFeedPage;
+  } catch (err) {
+    // BitChord's orEnd(): YouTube offers one more page than it has; the
+    // "did not have any content" message and the internal '#continuation'
+    // TypeError are both the end of the list, anything else still is a failure.
+    if (/did not have any content|no continuation|#continuation/i.test(String(err))) {
+      return { shelves: [], hasMore: false };
+    }
+    throw err;
+  }
+  const shelves: FeedSection[] = [];
+  collectFeedSections(feed.sections ?? [], shelves, session);
+  session.continuation = feedContinuation(feed);
+  return { shelves, hasMore: !!session.continuation };
+}
+
+/** The whole crawl in one call — kept for the smoke test. */
+export async function getHomeFeed(): Promise<FeedSection[]> {
+  await fetchHomePage();
   const out: FeedSection[] = [];
-  let guard = 0;
-  while (feed && guard++ < 6) {
-    collectFeedSections(feed.sections ?? [], out);
-    if (!feed.has_continuation || typeof feed.getContinuation !== 'function') break;
-    feed = (await feed.getContinuation()) as typeof feed;
+  for (let guard = 0; guard < 12; guard++) {
+    const page = await fetchHomeMore();
+    out.push(...page.shelves);
+    if (!page.hasMore) break;
   }
   return out;
 }
 
 function collectFeedSections(
-  sections: Array<{ header?: { asString?: string; title?: { toString(): string } }; contents?: Array<Record<string, unknown>> }>,
-  out: FeedSection[]
+  sections: Array<{ header?: unknown; contents?: Array<Record<string, unknown>> }>,
+  out: FeedSection[],
+  session: FeedSession
 ): void {
   for (const section of sections) {
-    const header = section.header as { asString?: string; title?: { toString(): string } } | undefined;
-    const title = header?.asString ?? header?.title?.toString?.() ?? '';
-    if (!title) continue;
+    const title = textOf(section.header).trim();
+    if (!title || session.seenTitles.has(title)) continue;
     const items: FeedItem[] = [];
     for (const raw of section.contents ?? []) {
       const item = raw as {
-        type?: string;
         id?: string;
-        title?: { toString(): string };
-        subtitle?: { toString(): string };
-        thumbnail?: { contents?: Array<{ url: string }> } | Array<{ url: string }>;
+        title?: unknown;
+        subtitle?: unknown;
+        item_type?: unknown;
+        views?: unknown;
+        duration?: { seconds?: number };
+        artists?: Array<{ name?: string; channel_id?: string }>;
+        album?: { name?: string; id?: string } | null;
+        thumbnail?: { contents?: ThumbLike[] } | ThumbLike[];
       };
       const id = item.id;
-      const name = item.title?.toString?.() ?? '';
+      const name = textOf(item.title).trim();
       if (!id || !name) continue;
-      const isSong = item.type === 'MusicResponsiveListItem';
+      // audio-only app: YouTube music videos never enter the feed. Video-likes
+      // always carry a view count (explicit field or in the subtitle) — songs,
+      // playlists and artists never do.
+      const subtitle = textOf(item.subtitle);
+      const itemType = String(item.item_type ?? '').trim().toUpperCase();
+      const looksVideo =
+        itemType === 'VIDEO' ||
+        (typeof item.views === 'string' && item.views.trim() !== '') ||
+        /\d(\.\d+)?[KM]?\+?\s*views/i.test(subtitle);
+      if (looksVideo) continue;
+      if (session.seenIds.has(id)) continue;
+      session.seenIds.add(id);
       // list items wrap thumbnails in .contents; two-row cards are flat arrays
       const thumbRaw = item.thumbnail;
-      const thumb = Array.isArray(thumbRaw)
-        ? thumbRaw.slice(-1)[0]?.url
-        : thumbRaw?.contents?.slice(-1)[0]?.url;
+      const list = Array.isArray(thumbRaw) ? thumbRaw : thumbRaw?.contents;
+      const thumb = widestThumb(list);
+      // "Song • Artist • Album" — the composite string is not an artist name
+      const parts = subtitle.split('•').map((p) => p.trim()).filter(Boolean);
+      const author =
+        item.artists?.map((a) => a.name).filter(Boolean).join(', ') ||
+        (parts.length > 1 ? parts.slice(1, -1).join(', ') : '');
+      const kind = pickKind(item);
       items.push({
-        id: isSong ? id : id.replace(/^VL/, ''),
-        kind: isSong ? 'song' : 'playlist',
+        id: kind === 'song' ? id : id.replace(/^VL/, ''),
+        kind,
+        shape: itemType === 'ARTIST' ? 'circle' : 'square',
         title: name,
-        subtitle: item.subtitle?.toString?.() ?? '',
-        thumb: thumb
+        subtitle,
+        thumb: thumb ? upscaleThumb(thumb) : undefined,
+        author: author || undefined,
+        artistId: kind === 'artist' ? id : item.artists?.find((a) => a.channel_id)?.channel_id,
+        duration: item.duration?.seconds,
+        album: item.album?.name || undefined,
+        albumId: item.album?.id
       });
     }
-    if (items.length) out.push({ title, items });
+    if (items.length) {
+      session.seenTitles.add(title);
+      out.push({ title, items });
+    }
   }
 }
 
-/** Load a playlist / mix into playable tracks. */
-export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
-  if (!playlistId) return [];
-  const client = await getClient();
-  const playlist = (await client.music.getPlaylist(playlistId)) as unknown as {
-    items?: Array<{
-      asMutable?: () => unknown;
-      videoId?: string;
-      id?: string;
-      title?: { toString(): string };
-      authors?: Array<{ name?: string }>;
-      album?: { name?: string };
-      duration?: { seconds?: number };
-      thumbnail?: { contents?: Array<{ url: string }> };
-    }>;
+/** Header fields shared by album / playlist / artist pages (BitChord's HeaderInfo). */
+interface PageHeader {
+  title: string;
+  subtitle: string;
+  description: string;
+  thumb?: string;
+  /** wide artist header art, kept separately from the square avatar */
+  banner?: string;
+  artists: Array<{ name: string; id?: string }>;
+  audience?: string;
+}
+
+/** The row shapes YouTube Music sends in every track list. */
+interface RawRow {
+  id?: string;
+  title?: unknown;
+  name?: unknown;
+  item_type?: unknown;
+  views?: unknown;
+  artists?: Array<{ name?: string; channel_id?: string }>;
+  authors?: Array<{ name?: string; channel_id?: string }>;
+  album?: { name?: string; id?: string } | null;
+  duration?: { seconds?: number; text?: string };
+  thumbnails?: ThumbLike[];
+  thumbnail?: { contents?: ThumbLike[] } | ThumbLike[];
+  flex_columns?: Array<{ title?: { runs?: Array<{ endpoint?: { payload?: { browseId?: string } } }> } }>;
+  flexColumns?: Array<{ title?: { runs?: Array<{ endpoint?: { payload?: { browseId?: string } } }> } }>;
+}
+
+/**
+ * One row → a playable track, keeping the links that make the app navigable:
+ * artist channel id (row → artist page) and album browse id (row → album).
+ * The only rows dropped are visible music videos — a view count is the
+ * reliable signal. `item_type === 'video'` is NOT: YouTube labels plenty of
+ * real album songs that way, which used to blank whole album pages.
+ */
+/** Browse ids hidden in a row's flex column runs (parsed rows often omit artists[].channel_id). */
+function rowBrowseIds(raw: RawRow): string[] {
+  const columns = (raw.flex_columns ?? raw.flexColumns ?? []) as Array<{
+    title?: { runs?: Array<{ endpoint?: { payload?: { browseId?: string } } }> };
+  }>;
+  const out: string[] = [];
+  for (const column of columns) {
+    for (const run of column.title?.runs ?? []) {
+      const id = run.endpoint?.payload?.browseId;
+      if (id) out.push(id);
+    }
+  }
+  return out;
+}
+
+function trackFromRow(
+  raw: RawRow,
+  fallback: { album?: string; albumId?: string; art?: string } = {}
+): Track | null {
+  const videoId = raw.id;
+  const title = textOf(raw.title).trim();
+  if (!videoId || !title) return null;
+  if (typeof raw.views === 'string' && raw.views.trim() !== '') return null;
+  const links = raw.artists?.length ? raw.artists : (raw.authors ?? []);
+  const named = links.find((a) => (a.name ?? '').trim());
+  const linked = links.find((a) => a.channel_id);
+  const browseIds = rowBrowseIds(raw);
+  const list = Array.isArray(raw.thumbnail) ? raw.thumbnail : raw.thumbnail?.contents;
+  const ownArt = widestThumb(raw.thumbnails) ?? widestThumb(list);
+  return {
+    videoId,
+    title,
+    author: named?.name?.trim() ?? '',
+    authorId: linked?.channel_id ?? browseIds.find((id) => id.startsWith('UC')),
+    duration: raw.duration?.seconds ?? parseClock(raw.duration?.text),
+    // an album page's rows all wear the album cover, not their video stills
+    thumb: upscaleThumb(fallback.art ?? ownArt),
+    album: raw.album?.name || fallback.album,
+    albumId: raw.album?.id || browseIds.find((id) => id.startsWith('MPREb')) || fallback.albumId
   };
+}
+
+/** Title, subtitle, description, art and artist links of any page header. */
+function headerFrom(rawInput: unknown): PageHeader {
+  const raw = (rawInput ?? {}) as Record<string, unknown>;
+  // editable playlists wrap the real responsive header one level down
+  const unwrapped = raw.header;
+  const node = (unwrapped && typeof unwrapped === 'object' ? unwrapped : raw) as Record<string, any>;
+  const strapline = node.strapline_text_one ?? node.strapline;
+  const runs: Array<{ text?: string; endpoint?: { payload?: { browseId?: string } } }> =
+    strapline?.runs ?? [];
+  const artists = runs
+    .map((run) => ({ name: (run.text ?? '').trim(), id: run.endpoint?.payload?.browseId }))
+    .filter((a) => a.name && /^[•,&]$/.test(a.name) === false)
+    .filter((a) => !!a.id && a.id.startsWith('UC'));
+  const title = textOf(node.title).trim() || textOf(node.name).trim();
+  const subtitle = textOf(node.subtitle).trim() || textOf(node.second_subtitle).trim();
+  const description = textOf(node.description?.description ?? node.description).trim();
+  // Prefer the header's own art: menus nested under the header can carry a
+  // small square profile image that would otherwise win the depth-first walk.
+  const thumb =
+    widestThumb(firstThumbList(node.thumbnail)) ??
+    widestThumb(firstThumbList(node.thumbnails)) ??
+    widestThumb(firstThumbList(node));
+  const audience = textOf(node.subscription_button?.subscriber_count).trim();
+  return {
+    title,
+    subtitle,
+    description,
+    thumb: upscaleThumb(thumb),
+    banner: thumb,
+    artists,
+    audience: audience || undefined
+  };
+}
+
+/** Carousel shelves on an album / artist page → the same shelf model as Home. */
+function sectionsFrom(rawSections: readonly unknown[] | undefined): FeedSection[] {
+  const session: FeedSession = { continuation: null, seenIds: new Set(), seenTitles: new Set() };
+  const out: FeedSection[] = [];
+  const adapted = (rawSections ?? [])
+    .map((raw) => raw as { type?: string; title?: unknown; header?: unknown; contents?: Array<Record<string, unknown>> })
+    // MusicShelf keeps its title bare; carousels carry it in the basic header
+    .map((s) => ({
+      header: s.type === 'MusicShelf' ? s.title : (s.header ?? s.title),
+      contents: s.contents ?? []
+    }));
+  collectFeedSections(adapted, out, session);
+  return out;
+}
+
+/** Album page: header, the real track list and its "more like this" shelves. */
+async function albumPage(client: Innertube, albumId: string): Promise<{
+  header: PageHeader;
+  tracks: Track[];
+  sections: FeedSection[];
+}> {
+  const album = (await client.music.getAlbum(albumId)) as unknown as {
+    header?: unknown;
+    contents?: RawRow[];
+    sections?: unknown[];
+    url?: string;
+  };
+  const header = headerFrom(album.header);
+  const tracks = (album.contents ?? [])
+    .map((row) => trackFromRow(row, { album: header.title, albumId, art: header.thumb }))
+    .filter((t): t is Track => !!t);
+  return { header, tracks, sections: sectionsFrom(album.sections) };
+}
+
+/**
+ * Album track lists (MPREb… ids). getPlaylist returns an empty shell for
+ * albums — the dedicated album browse carries the real track list.
+ */
+async function albumTracks(client: Innertube, albumId: string): Promise<Track[]> {
+  const page = await albumPage(client, albumId);
+  if (page.tracks.length) return page.tracks;
+  console.warn(`[wavy] album ${albumId}: parsed browse empty, trying raw extraction`);
+  return rawAlbumTracks(client, albumId);
+}
+
+/**
+ * First `thumbnails` array found anywhere under [node] — album art or row art
+ * lives at different depths per layout, but it is always the first list.
+ */
+function firstThumbList(node: unknown): ThumbLike[] | undefined {
+  // artist headers wrap their art in MusicThumbnail { contents: [...] }
+  const asList = (value: unknown): ThumbLike[] | undefined => {
+    if (Array.isArray(value) && value.length && (value[0] as ThumbLike)?.url) return value as ThumbLike[];
+    if (value && typeof value === 'object') {
+      const contents = (value as { contents?: unknown }).contents;
+      if (Array.isArray(contents)) return asList(contents);
+    }
+    return undefined;
+  };
+  const walk = (n: unknown): ThumbLike[] | undefined => {
+    if (Array.isArray(n)) {
+      for (const x of n) {
+        const r = walk(x);
+        if (r) return r;
+      }
+      return undefined;
+    }
+    if (n && typeof n === 'object') {
+      const o = n as Record<string, unknown>;
+      const t = asList(o.thumbnail) ?? asList(o.thumbnails);
+      if (t) return t;
+      for (const k of Object.keys(o)) {
+        if (k === 'thumbnails' || k === 'thumbnail') continue; // already checked above
+        const r = walk(o[k]);
+        if (r) return r;
+      }
+    }
+    return undefined;
+  };
+  return walk(node);
+}
+
+/** "3:42" / "1:02:03" → seconds. */
+function parseClock(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const parts = raw.trim().split(':').map((p) => Number(p));
+  if (parts.some((p) => !Number.isFinite(p))) return undefined;
+  return parts.reduce((acc, p) => acc * 60 + p, 0);
+}
+
+/**
+ * Album track list straight from the raw browse JSON — the rescue path for
+ * album pages the version's parser can't fully model. Rows are
+ * musicResponsiveListItemRenderer nodes under a musicShelfRenderer; their
+ * fields (playlistItemData.videoId, flexColumn runs, fixedColumn clock) are
+ * read by hand, so a missing parser class can never blank the shelf again.
+ */
+async function rawAlbumTracks(client: Innertube, albumId: string): Promise<Track[]> {
+  const resp = (await client.actions.execute('/browse', {
+    browseId: albumId,
+    client: 'YTMUSIC',
+    skip_auth_check: true
+  })) as { data?: unknown };
+  const data = resp?.data;
+  if (!data || typeof data !== 'object') return [];
+
+  const rows: Array<Record<string, unknown>> = [];
+  const walk = (n: unknown): void => {
+    if (Array.isArray(n)) {
+      n.forEach(walk);
+      return;
+    }
+    if (n && typeof n === 'object') {
+      const o = n as Record<string, unknown>;
+      const list = o.musicResponsiveListItemRenderer;
+      if (list) rows.push(...(Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [list as Record<string, unknown>]));
+      for (const k of Object.keys(o)) if (k !== 'musicResponsiveListItemRenderer') walk(o[k]);
+    }
+  };
+  walk(data);
+
+  // album art + title from the page header; rows without their own art inherit it
+  let headerArt: ThumbLike[] | undefined;
+  let headerTitle: string | undefined;
+  const findHeader = (n: unknown): void => {
+    if ((headerArt && headerTitle) || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) {
+      n.forEach(findHeader);
+      return;
+    }
+    const o = n as Record<string, unknown>;
+    if (o.musicResponsiveHeaderRenderer) {
+      const h = o.musicResponsiveHeaderRenderer as Record<string, unknown>;
+      headerArt = headerArt ?? firstThumbList(h);
+      const title = h.title as { runs?: Array<{ text?: string }> } | undefined;
+      headerTitle = headerTitle ?? (title?.runs?.map((r) => r.text ?? '').join('').trim() || undefined);
+    }
+    if (o.microformatDataRenderer && !headerArt) {
+      const t = (o.microformatDataRenderer as Record<string, unknown>).thumbnail;
+      if (t) headerArt = firstThumbList(t);
+    }
+    for (const k of Object.keys(o)) if (k !== 'musicResponsiveHeaderRenderer' && k !== 'microformatDataRenderer') findHeader(o[k]);
+  };
+  findHeader(data);
+
+  const seen = new Set<string>();
   const out: Track[] = [];
-  for (const raw of playlist.items ?? []) {
-    const t = raw as {
-      id?: string;
-      title?: { toString(): string };
-      authors?: Array<{ name?: string }>;
-      album?: { name?: string } | null;
-      duration?: { seconds?: number };
-      thumbnail?: { contents?: Array<{ url: string }> };
+  for (const row of rows) {
+    type RawRun = { text?: string; navigationEndpoint?: { browseEndpoint?: { browseId?: string } } };
+    const o = row as {
+      playlistItemData?: { videoId?: string };
+      navigationEndpoint?: { watchEndpoint?: { videoId?: string } };
+      flexColumns?: Array<{ musicResponsiveListItemFlexColumnRenderer?: { text?: { runs?: RawRun[] } } }>;
+      fixedColumns?: Array<{ musicResponsiveListItemFixedColumnRenderer?: { text?: { runs?: RawRun[] } } }>;
     };
-    const videoId = t.id;
-    const title = t.title?.toString?.() ?? '';
-    if (!videoId || !title) continue;
-    const thumb = t.thumbnail?.contents?.slice(-1)[0]?.url;
+    const videoId =
+      o.playlistItemData?.videoId ??
+      o.navigationEndpoint?.watchEndpoint?.videoId ??
+      undefined;
+    const runsOf = (col: number): string =>
+      o.flexColumns?.[col]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.map((r) => r.text ?? '').join('') ?? '';
+    const title = runsOf(0).trim();
+    if (!videoId || !title || seen.has(videoId)) continue;
+    // music-video rows inside an album edition say so plainly
+    const badge = (o.flexColumns ?? []).map((_, i) => runsOf(i)).join(' ');
+    if (/\bvideo\b/i.test(badge) && !/\bvideo\b/i.test(title)) continue;
+    const fixed = o.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.map((r) => r.text ?? '').join('') ?? undefined;
+    // keep the artist link even on the rescue path
+    const authorId = o.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs
+      ?.map((run) => run.navigationEndpoint?.browseEndpoint?.browseId)
+      .find((linked) => !!linked && linked.startsWith('UC'));
+    const thumb = firstThumbList(row) ?? headerArt;
+    seen.add(videoId);
     out.push({
       videoId,
       title,
-      author: t.authors?.[0]?.name ?? '',
-      album: t.album?.name || undefined,
-      duration: t.duration?.seconds,
-      thumb: thumb ? upscaleThumb(thumb) : undefined
+      author: runsOf(1).trim(),
+      authorId,
+      album: headerTitle,
+      albumId,
+      duration: parseClock(fixed),
+      thumb: thumb ? upscaleThumb(widestThumb(thumb)) : undefined
     });
   }
+  if (!out.length) {
+    console.warn(`[wavy] raw album extract empty for ${albumId}; renderer keys:`, (() => {
+      const keys = new Map<string, number>();
+      const count = (n: unknown): void => {
+        if (Array.isArray(n)) { n.forEach(count); return; }
+        if (n && typeof n === 'object') {
+          for (const k of Object.keys(n as Record<string, unknown>)) {
+            if (k.endsWith('Renderer')) keys.set(k, (keys.get(k) ?? 0) + 1);
+            count((n as Record<string, unknown>)[k]);
+          }
+        }
+      };
+      count(data);
+      return [...keys.entries()].map(([k, v]) => `${k}:${v}`).join(' ');
+    })());
+  }
   return out;
+}
+
+/** Playlist / mix page: header and every page of its track list. */
+async function playlistPage(
+  client: Innertube,
+  playlistId: string
+): Promise<{ header: PageHeader; tracks: Track[] }> {
+  type PlaylistPage = {
+    header?: unknown;
+    items?: RawRow[];
+    has_continuation?: boolean;
+    getContinuation?: () => Promise<unknown>;
+  };
+  let page = (await client.music.getPlaylist(playlistId)) as unknown as PlaylistPage;
+  const header = headerFrom(page.header);
+  const out: Track[] = [];
+  const seen = new Set<string>();
+  let guard = 0;
+  while (page && guard++ < 20) {
+    for (const row of page.items ?? []) {
+      if (!row.id || seen.has(row.id)) continue;
+      const track = trackFromRow(row);
+      if (!track) continue;
+      seen.add(row.id);
+      out.push(track);
+    }
+    if (!page.has_continuation || typeof page.getContinuation !== 'function') break;
+    try {
+      page = (await page.getContinuation()) as PlaylistPage;
+    } catch (err) {
+      console.warn('[wavy] playlist continuation stopped:', String(err).slice(0, 120));
+      break;
+    }
+  }
+  return { header, tracks: out };
+}
+
+/** Load a playlist / album / mix into playable tracks (follows continuation pages). */
+export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
+  if (!playlistId) return [];
+  const client = await getClient();
+  if (playlistId.startsWith('MPREb') || playlistId.startsWith('MPR')) {
+    return albumTracks(client, playlistId);
+  }
+  return (await playlistPage(client, playlistId)).tracks;
+}
+
+/** A whole album / playlist / artist page — the app's one collection endpoint. */
+export interface CollectionPage {
+  id: string;
+  kind: 'album' | 'playlist' | 'artist';
+  title: string;
+  subtitle?: string;
+  description?: string;
+  thumb?: string;
+  /** wide header art for the artist hero */
+  banner?: string;
+  audience?: string;
+  tracks: Track[];
+  sections: FeedSection[];
+}
+
+export async function getCollectionPage(id: string): Promise<CollectionPage> {
+  const collectionId = String(id ?? '').trim();
+  if (!collectionId) throw new Error('missing collection id');
+  const client = await getClient();
+
+  if (collectionId.startsWith('MPREb') || collectionId.startsWith('MPR')) {
+    const page = await albumPage(client, collectionId);
+    let tracks = page.tracks;
+    if (!tracks.length) {
+      // The parsed browse can come back empty on current signed-in layouts
+      // (youtubei.js drops the shelf when a row fails to parse). The raw JSON
+      // still carries the track list — extract it directly before giving up.
+      console.warn(`[wavy] album ${collectionId}: parsed browse empty, trying raw extraction`);
+      tracks = await rawAlbumTracks(client, collectionId);
+    }
+    if (!tracks.length) throw new Error('album page returned no tracks (both parsed and raw)');
+    return {
+      id: collectionId,
+      kind: 'album',
+      title: page.header.title || 'Album',
+      subtitle: page.header.subtitle || 'Album',
+      description: page.header.description || undefined,
+      thumb: page.header.thumb,
+      tracks,
+      sections: page.sections
+    };
+  }
+
+  if (collectionId.startsWith('UC')) {
+    const artist = (await client.music.getArtist(collectionId)) as unknown as {
+      header?: unknown;
+      sections?: unknown[];
+    };
+    const header = headerFrom(artist.header);
+    const sections = artist.sections ?? [];
+    const top = sections.find((s) => (s as { type?: string }).type === 'MusicShelf') as
+      | {
+          contents?: RawRow[];
+          endpoint?: { payload?: { browseId?: string } };
+        }
+      | undefined;
+    // The five-row shelf is only a teaser. Its endpoint is the artist's full
+    // song playlist, so follow it and show the complete list instead of
+    // pretending five tracks are the whole discography.
+    let rows: RawRow[] = top?.contents ?? [];
+    const allSongsId = top?.endpoint?.payload?.browseId;
+    if (allSongsId) {
+      try {
+        const full = (await client.music.getPlaylist(allSongsId.replace(/^VL/, ''))) as unknown as {
+          contents?: RawRow[];
+        };
+        if (full.contents && full.contents.length > rows.length) rows = full.contents;
+      } catch (err) {
+        console.warn('[wavy] artist all-songs failed:', String(err).slice(0, 120));
+      }
+    }
+    const seen = new Set<string>();
+    const tracks: Track[] = [];
+    for (const row of rows) {
+      const track = trackFromRow(row);
+      if (!track || seen.has(track.videoId)) continue;
+      seen.add(track.videoId);
+      tracks.push(track);
+    }
+    return {
+      id: collectionId,
+      kind: 'artist',
+      title: header.title || 'Artist',
+      subtitle: header.audience || 'Artist',
+      description: header.description || undefined,
+      thumb: header.thumb,
+      banner: header.banner ?? header.thumb,
+      audience: header.audience,
+      tracks,
+      sections: sectionsFrom(sections.filter((s) => s !== top))
+    };
+  }
+
+  const page = await playlistPage(client, collectionId);
+  return {
+    id: collectionId,
+    kind: 'playlist',
+    title: page.header.title || 'Playlist',
+    subtitle: page.header.subtitle || 'Playlist',
+    description: page.header.description || undefined,
+    thumb: page.header.thumb,
+    tracks: page.tracks,
+    sections: []
+  };
 }
 
 
@@ -242,17 +1000,25 @@ export async function search(query: string): Promise<Track[]> {
     const t = raw as {
       id?: string;
       title?: string;
+      item_type?: string;
+      views?: unknown;
       artists?: Array<{ name?: string }>;
       author?: unknown;
       album?: { name?: string };
       duration?: { seconds?: number };
-      thumbnails?: Array<{ url: string }>;
+      thumbnails?: Array<{ url: string; width?: number }>;
     };
     const videoId = t.id;
     const title = t.title;
     if (!videoId || !title) continue;
+    // audio-only app: drop YouTube music videos from search results
+    if (t.item_type === 'video' || t.item_type === 'podcast_show' || t.item_type === 'podcast_episode') {
+      continue;
+    }
+    // video-likes carry a view count; songs never do
+    if (typeof t.views === 'string' && t.views.trim() !== '') continue;
     const author = t.artists?.[0]?.name ?? (typeof t.author === 'string' ? t.author : '') ?? '';
-    const thumb = t.thumbnails?.[t.thumbnails.length - 1]?.url;
+    const thumb = widestThumb(t.thumbnails);
     items.push({
       videoId,
       title,
@@ -265,6 +1031,98 @@ export async function search(query: string): Promise<Track[]> {
   return items;
 }
 
+// ---------------------------------------------------------------- radio
+
+type Raw = Record<string, unknown>;
+
+/**
+ * A watch-queue row's cuts. A wrapper pairs the two uploads of one track (the
+ * catalogue song and its music video), with either as its primary.
+ */
+function panelCuts(raw: Raw): Array<Record<string, unknown>> {
+  const cuts =
+    raw.type === 'PlaylistPanelVideoWrapper'
+      ? [raw.primary, ...((raw.counterpart as unknown[] | undefined) ?? [])]
+      : [raw];
+  return cuts.filter(
+    (c): c is Record<string, unknown> => !!c && (c as { type?: string }).type === 'PlaylistPanelVideo'
+  );
+}
+
+interface MusicVideoConfigs {
+  watchEndpointMusicConfig?: { musicVideoType?: string };
+}
+
+/**
+ * YouTube's music-video flag for a watch row (ATV = catalogue song,
+ * OMV/UGC = a video). It sits one level deeper than it used to:
+ * endpoint.payload.watchEndpointMusicSupportedConfigs.
+ */
+function isMusicVideo(item: Raw): boolean {
+  const endpoint = item.endpoint as
+    | {
+        payload?: { watchEndpointMusicSupportedConfigs?: MusicVideoConfigs };
+        watchEndpointMusicSupportedConfigs?: MusicVideoConfigs;
+      }
+    | undefined;
+  const type =
+    endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType ??
+    endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+  // Unknown is treated as playable: one missing flag must never empty the queue.
+  return type !== undefined && type !== 'MUSIC_VIDEO_TYPE_ATV';
+}
+
+function panelCandidate(raw: Raw): { track: Track; isVideo: boolean } | null {
+  const cuts = panelCuts(raw);
+  // Prefer the catalogue (ATV) cut of a wrapped pair; otherwise play what the
+  // panel gives us. Wavy resolves audio for video ids too, so dropping every
+  // OMV row (as this used to) left autoplay with nothing at all.
+  const item = (cuts.find((c) => !isMusicVideo(c)) ?? cuts[0]) as
+    | {
+        video_id?: string;
+        title?: { toString(): string };
+        artists?: Array<{ name?: string }>;
+        album?: { name?: string; id?: string };
+        duration?: { seconds?: number };
+        thumbnail?: Array<{ url: string; width?: number }>;
+        badges?: unknown[];
+      }
+    | undefined;
+  if (!item?.video_id) return null;
+  const isVideo = isMusicVideo(item);
+  const thumbs = [...(item.thumbnail ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+  const thumb = widestThumb(thumbs);
+  return {
+    track: {
+      videoId: item.video_id,
+      title: item.title?.toString() ?? '',
+      author: (item.artists ?? []).map((a) => a.name).join(', '),
+      album: item.album?.name,
+      duration: item.duration?.seconds,
+      thumb: thumb ? upscaleThumb(thumb) : undefined
+    },
+    isVideo
+  };
+}
+
+/**
+ * The radio YouTube Music would play after [videoId]: its "RDAMVM" mix, as
+ * Innertube.next asks for it on the phone — BitChord api.ts §AutoPlay.
+ * Only catalogue (audio) cuts come back; video cuts are dropped.
+ */
+export async function fetchRadio(videoId: string): Promise<Track[]> {
+  if (!videoId) return [];
+  const client = await getClient();
+  const panel = (await client.music.getUpNext(videoId, true)) as unknown as { contents?: Raw[] };
+  const rows = panel.contents ?? [];
+  const out: Track[] = [];
+  for (const raw of rows) {
+    const candidate = panelCandidate(raw);
+    if (candidate && candidate.track.videoId !== videoId) out.push(candidate.track);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- stream
 
 interface CachedStream {
@@ -274,11 +1132,79 @@ interface CachedStream {
   /** set when resolved from an alternate source (monochrome / jiosaavn) */
   source?: 'monochrome' | 'jiosaavn' | 'youtube';
   /** track metadata kept for re-routing when this source dies */
-  track?: { videoId: string; title: string; author: string; album?: string; duration?: number };
+  track?: { videoId: string; title: string; author: string; album?: string; duration?: number; isrc?: string };
+  /** match confidence when resolved via an alternate source */
+  confidence?: number;
 }
 
 export const streamCache = new Map<string, CachedStream>();
 const STREAM_TTL = 5 * 60 * 60 * 1000; // URLs expire in ~6h; re-resolve at 5h
+const STREAM_CACHE_CAP = 300;
+const NEGATIVE_TTL = 60 * 1000; // a total resolve failure isn't retried for 60s
+
+/**videoIds whose full resolve recently failed — stops dead tracks loop-resolving. */
+const failedAt = new Map<string, number>();
+
+/** Parallel callers (Chromium fires several range requests at once) share one resolve. */
+const inflight = new Map<string, Promise<{ url: string; quality: QualityInfo } | null>>();
+
+/**
+ * One writer for the stream cache: merging keeps `track`/`confidence` from a
+ * previous alternate-source resolve, which rerouteOnFailure needs to find the
+ * next source when a URL dies. A blind `set()` used to strip them and
+ * permanently pin the track to the YouTube path.
+ */
+export function cacheStream(
+  videoId: string,
+  entry: Partial<CachedStream> & Pick<CachedStream, 'url' | 'quality'>
+): void {
+  failedAt.delete(videoId);
+  const prev = streamCache.get(videoId);
+  streamCache.set(videoId, {
+    ...prev,
+    ...entry,
+    ts: Date.now()
+  });
+  // LRU-ish cap: drop the oldest entry when over budget
+  while (streamCache.size > STREAM_CACHE_CAP) {
+    const oldest = streamCache.keys().next().value;
+    if (oldest === undefined) break;
+    streamCache.delete(oldest);
+  }
+}
+
+/**
+ * Canonical track metadata for a videoId. Alternate sources are searched with
+ * this, so feed plays (which carry no duration or real artist) are matched as
+ * strictly as search results are.
+ */
+export async function lookupVideoMetadata(
+  videoId: string
+): Promise<{ title: string; author: string; album?: string; duration?: number } | null> {
+  if (!videoId) return null;
+  try {
+    const client = await getClient();
+    const info = (await client.music.getInfo(videoId)) as unknown as {
+      basic_info?: {
+        title?: string;
+        duration?: number;
+        author?: string;
+        channel?: { name?: string };
+        album?: string | null;
+      };
+    };
+    const b = info.basic_info;
+    if (!b?.title) return null;
+    return {
+      title: b.title,
+      author: b.author || b.channel?.name || '',
+      album: b.album ?? undefined,
+      duration: b.duration
+    };
+  } catch {
+    return null;
+  }
+}
 
 function kindOf(codec: string, bitrateKbps: number): QualityInfo['kind'] {
   if (codec === 'FLAC') return 'lossless';
@@ -332,6 +1258,25 @@ export async function getStream(
     return { url: cached.url, quality: cached.quality };
   }
 
+  // a recent total failure short-circuits — pressing play on a dead track must
+  // not restart the full multi-client resolve on every media retry
+  const failed = failedAt.get(videoId);
+  if (!force && failed && Date.now() - failed < NEGATIVE_TTL) return null;
+
+  const running = inflight.get(videoId);
+  if (running && !force) return running;
+
+  const job = resolveStreamInternal(videoId)
+    .catch((err) => {
+      console.error('[wavy] getStream failed:', String(err).slice(0, 120));
+      return null;
+    })
+    .finally(() => inflight.delete(videoId));
+  inflight.set(videoId, job);
+  return job;
+}
+
+async function resolveStreamInternal(videoId: string): Promise<{ url: string; quality: QualityInfo } | null> {
   const client = await getClient();
   let best: AudioFormat | undefined;
   let url: string | undefined;
@@ -372,6 +1317,7 @@ export async function getStream(
 
   if (!best || !url) {
     console.error(`[wavy] no stream for ${videoId} | music:${musicOk ? 'ok' : 'fail'} ios:${iosOk ? 'ok' : 'fail'}`);
+    failedAt.set(videoId, Date.now());
     return null;
   }
 
@@ -382,7 +1328,9 @@ export async function getStream(
   }
 
   const quality = qualityFrom(best);
-  streamCache.set(videoId, { url, quality, ts: Date.now() });
+  // merge, not replace — keep any track/confidence metadata a previous
+  // alternate-source resolve stored for rerouting
+  cacheStream(videoId, { url, quality, source: 'youtube' });
   return { url, quality };
 }
 

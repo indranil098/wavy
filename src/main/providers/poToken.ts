@@ -1,6 +1,5 @@
-import electron from 'electron';
-const { BrowserWindow, ipcMain, app } = electron;
-type BrowserWindowType = InstanceType<typeof electron.BrowserWindow>;
+import { BrowserWindow, ipcMain, app, type BrowserWindow as ElectronBrowserWindow } from 'electron';
+type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
 
 /**
