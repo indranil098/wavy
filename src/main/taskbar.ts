@@ -57,8 +57,6 @@ function draw(shapes: Shape[]): NativeImage {
       buffer[i + 3] = alpha;
     }
   }
-  // BGRA, drawn above with a premultiplied-by-alpha colour channel of white;
-  // nativeImage expects straight alpha, which white keeps equivalent
   return nativeImage.createFromBuffer(buffer, { width: SIZE, height: SIZE, scaleFactor: 2 });
 }
 
@@ -71,11 +69,19 @@ const GLYPHS = {
 
 export type MediaAction = 'prev' | 'toggle' | 'next';
 
-let rebuild: ((playing: boolean) => void) | null = null;
+/** One live bar per window; the renderer reports into whichever exists. */
+let state: ((playing: boolean) => void) | null = null;
 
 /**
  * Attach the bar to [win]. No-op outside Windows — `setThumbarButtons` is a
  * win32-only API, and the taskbar preview itself is a Windows shell feature.
+ *
+ * The buttons are applied on the window's first `show`, never before it. A
+ * thumbnail toolbar registered while the window is still hidden (this app
+ * creates it with `show: false` and shows it on ready-to-show) is accepted by
+ * the API — it returns true — but the shell drops it when the window is first
+ * shown, so nothing ever appears. Setting it after `show` is the ordering that
+ * actually sticks.
  */
 export function installThumbnailToolbar(win: BrowserWindow): void {
   if (process.platform !== 'win32') return;
@@ -87,12 +93,15 @@ export function installThumbnailToolbar(win: BrowserWindow): void {
     pause: GLYPHS.pause()
   };
 
+  let playing = false;
+
   const send = (action: MediaAction) => {
     if (!win.isDestroyed()) win.webContents.send('wavy:media-action', action);
   };
 
-  const build = (playing: boolean) => {
-    if (win.isDestroyed()) return;
+  const apply = () => {
+    // the two preconditions that make the call stick: alive, and on screen
+    if (win.isDestroyed() || !win.isVisible()) return;
     const ok = win.setThumbarButtons([
       { tooltip: 'Previous', icon: icons.prev, click: () => send('prev') },
       {
@@ -102,19 +111,27 @@ export function installThumbnailToolbar(win: BrowserWindow): void {
       },
       { tooltip: 'Next', icon: icons.next, click: () => send('next') }
     ]);
-    // a false here means the shell refused the toolbar — worth knowing about,
-    // because otherwise the buttons just never appear and nothing explains it
+    // false means the shell refused it — otherwise the buttons simply never
+    // appear and nothing anywhere explains why
     mainLog('taskbar', `buttons ${ok ? 'registered' : 'REJECTED'} (playing=${playing})`);
   };
 
-  build(false);
-  rebuild = build;
+  win.once('show', apply);
+  // a window already on screen when this runs (re-created, or shown before the
+  // listener attached) still needs the bar
+  if (win.isVisible()) apply();
+
+  state = (next) => {
+    playing = next;
+    apply();
+  };
+
   win.on('closed', () => {
-    rebuild = null;
+    state = null;
   });
 }
 
 /** Redraw the bar when the renderer reports that playback started or stopped. */
 export function setMediaToolbarState(playing: boolean): void {
-  rebuild?.(playing);
+  state?.(playing);
 }
