@@ -50,3 +50,20 @@ jobs:
           # Disable discovery so the dmg still builds — Windows (NSIS) and
           # Linux (AppImage) auto-update fine unsigned.
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+  # electron-updater never sees a draft release, so a channel left in draft is a
+  # channel that silently serves nothing. Flip it live only once every platform
+  # has uploaded — that keeps the release atomic and removes the manual step
+  # someone has to remember after every tag.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        run: gh release edit "$TAG" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
