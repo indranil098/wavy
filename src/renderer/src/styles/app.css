@@ -71,15 +71,13 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .dial.is-current { border-color: rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.075); box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.18); }
 .dial.is-current .dial-art { border-color: rgba(var(--accent-rgb), 0.7); }
 .dial-copy { position: relative; z-index: 2; display: flex; flex-direction: column; min-width: 0px; padding-right: 28px; }
-.dial-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform calc(0.45s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1); }
+.dial-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .blurup { filter: blur(16px); opacity: 0.35; transform: scale(1.06); transition: filter calc(0.5s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1),
     opacity calc(0.4s / var(--speed)) ease,
     transform calc(0.55s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1); }
 .blurup.loaded { filter: none; opacity: 1; transform: none; }
 .shelf .feed-card { opacity: 0; filter: blur(10px); transform: translateY(14px); }
 .shelf.in .feed-card { opacity: 1; filter: none; transform: none; transition-property: opacity, filter, transform; transition-duration: calc(0.5s / var(--speed)); transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); transition-delay: calc(min(var(--i), 8) * 0.04s / var(--speed)); }
-.shelf.in .feed-card:hover { transform: translateY(-4px); transition-delay: 0s; }
-.shelf.in .feed-card:active { transform: translateY(0px) scale(0.98); transition-delay: 0s; }
 .shelf-anchor { width: 1px; height: 1px; position: absolute; }
 .feed-row { position: relative; }
 .shelf-scroller { position: relative; }
@@ -104,10 +102,8 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .skeleton-art { aspect-ratio: 1 / 1; width: 100%; border-radius: var(--radius-m); margin-bottom: 4px; }
 .skeleton-row { display: grid; grid-template-columns: repeat(6, minmax(0px, 1fr)); gap: 18px; }
 .skeleton-card .skeleton-line:first-child { height: 14px; }
-.dial:hover .dial-art img { transform: scale(1.05); }
-.dial-play { position: absolute; z-index: 3; right: 12px; top: 50%; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.9); border: 0px; color: rgb(22, 22, 28); opacity: 0.55; transform: translateY(-50%); transition: opacity calc(0.18s / var(--speed)) ease,
-    transform calc(0.32s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1); }
-.dial:hover .dial-play { opacity: 1; transform: translateY(-50%) scale(1.06); }
+.dial:hover .dial-play { opacity: 1; }
+.dial-play { position: absolute; z-index: 3; right: 12px; top: 50%; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.9); border: 0px; color: rgb(22, 22, 28); opacity: 0.55; transform: translateY(-50%); transition: opacity calc(0.18s / var(--speed)) ease; }
 .dial-name { margin-top: 12px; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dial-sub { color: var(--text-dim); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dial .dial-name { margin-top: 0px; font-size: 13.5px; line-height: 1.35; letter-spacing: -0.005em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -433,16 +429,14 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .settings-attrib, .settings-about { margin-top: 12px; color: rgba(255, 255, 255, 0.4); line-height: 1.6; }
 .feed-section { margin-top: 26px; }
 .feed-row { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
-.feed-card { flex: 0 0 224px; display: flex; flex-direction: column; align-items: stretch; padding: 0 0 12px; overflow: visible; text-align: left; cursor: pointer; border: 0; border-radius: 0; background: none; box-shadow: none; transition: transform calc(0.22s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1); }
-.feed-card:hover { transform: translateY(-4px); }
-.feed-card:active { transform: translateY(-1px) scale(0.99); }
+.feed-card { flex: 0 0 224px; display: flex; flex-direction: column; align-items: stretch; padding: 0 0 12px; overflow: visible; text-align: left; cursor: pointer; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* hover is deliberately static on the home feed: cards hold their position,
+   only the play pill fades in (no lifts, no zooms, no press-squash) */
 .feed-art { position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden; background: var(--bg-raise); }
 .feed-art::after { content: ""; position: absolute; inset: 0px; border-radius: inherit; pointer-events: none; background: linear-gradient(transparent 62%, rgba(7, 7, 10, 0.26)); opacity: 0.8; }
-.feed-thumb { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; background: var(--bg-raise); transition: transform calc(0.3s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1); }
-.feed-card:hover .feed-thumb { transform: scale(1.045); }
+.feed-thumb { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; background: var(--bg-raise); }
 .feed-card.is-circle .feed-art { border-radius: 50%; }
-.feed-play { position: absolute; z-index: 2; right: 10px; bottom: 10px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.94); color: rgb(22, 22, 28); opacity: 0; transform: translateY(7px) scale(0.94); transition: opacity calc(0.18s / var(--speed)) ease,
-    transform calc(0.28s / var(--speed)) cubic-bezier(0.34, 1.56, 0.64, 1); box-shadow: rgba(0, 0, 0, 0.45) 0px 8px 22px; }
+.feed-play { position: absolute; z-index: 2; right: 10px; bottom: 10px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.94); color: rgb(22, 22, 28); opacity: 0; transition: opacity calc(0.18s / var(--speed)) ease; box-shadow: rgba(0, 0, 0, 0.45) 0px 8px 22px; }
 .feed-card:hover .feed-play { opacity: 1; transform: none; }
 .feed-title { margin-top: 11px; padding: 0px 12px; font-size: 13.5px; line-height: 1.35; font-weight: 600; color: rgba(255, 255, 255, 0.92); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
 .feed-sub { margin-top: 2px; padding: 0px 12px; font-size: 11.5px; line-height: 1.35; color: rgba(255, 255, 255, 0.45); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
