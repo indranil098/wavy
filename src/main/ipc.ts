@@ -12,13 +12,13 @@ import {
   clearStoredAuth,
   refreshStoredCookie
 } from './providers/auth';
-import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
+import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
 import { logError, mainLog } from './log';
 import { setMediaToolbarState } from './taskbar';
 import type { Track } from '../shared/types';
-import type { FeedSection } from '../shared/feed';
+import type { FeedItem, FeedSection, MoodItem } from '../shared/feed';
 
 /** Background analysis downloads must never hang the automix gate. */
 const OPUS_FETCH_TIMEOUT_MS = 20_000;
@@ -33,6 +33,16 @@ export function registerIpc() {
   let sessionCache: { ok: boolean; ts: number } | null = null;
   let invalidStrikes = 0;
   const SESSION_TTL = 5 * 60 * 1000;
+  // Moods and their first playlist are account-scoped and slow (a category
+  // browse is ~1 MB), so keep both for the session. Auth changes clear them.
+  let moodCache: { key: string; items: MoodItem[]; ts: number } | null = null;
+  // A browse that started before a sign-in/out must never populate the next
+  // account's cache. The epoch makes every in-flight mood result disposable.
+  let authEpoch = 0;
+  const moodPlaylistCache = new Map<string, FeedItem | null>();
+  // An impatient double-click used to fire the same ~1 MB browse twice.
+  const moodPlaylistPending = new Map<string, Promise<FeedItem | null>>();
+  const MOOD_TTL = 6 * 60 * 60 * 1000;
 
   ipcMain.handle('wavy:auth:status', async () => {
     // A captured bundle outlives the Google session inside it. Prefer the live
@@ -95,7 +105,11 @@ export function registerIpc() {
     invalidStrikes = 0;
     if (!done) return { authed: false, account: null };
     // the feed is account-scoped — drop the paged session and the cache
+    authEpoch++;
     feedCache = null;
+    moodCache = null;
+    moodPlaylistCache.clear();
+    moodPlaylistPending.clear();
     resetFeedSession();
     // after cookies are captured, pull the account profile through YouTube Music
     let account: { name: string; email: string; thumb: string } | null = null;
@@ -111,7 +125,13 @@ export function registerIpc() {
   });
 
   ipcMain.handle('wavy:auth:disconnect', async (e) => {
+    // Invalidate mood requests before the cookies change, not after.
+    authEpoch++;
     await signOut();
+    feedCache = null;
+    moodCache = null;
+    moodPlaylistCache.clear();
+    moodPlaylistPending.clear();
     void e.sender.send('wavy:auth-changed', { authed: false, account: null });
     return { authed: false, account: null };
   });
@@ -155,6 +175,48 @@ export function registerIpc() {
   });
   ipcMain.handle('wavy:suggestions', (_e, q: string) => getSearchSuggestions(String(q ?? '')));
   ipcMain.handle('wavy:playlist', (_e, playlistId: string) => getPlaylistTracks(String(playlistId ?? '')));
+  // first page only — the hero/row need the opening songs, not a 100-track crawl
+  ipcMain.handle('wavy:playlist:preview', (_e, playlistId: string, limit?: number) =>
+    getPlaylistPreview(String(playlistId ?? ''), Number(limit) || 16)
+  );
+  ipcMain.handle('wavy:moods', async () => {
+    const epoch = authEpoch;
+    const key = isSignedIn() ? 'authed' : 'anon';
+    if (moodCache && moodCache.key === key && Date.now() - moodCache.ts < MOOD_TTL) {
+      return moodCache.items;
+    }
+    try {
+      const items = await getMoods();
+      // The account changed while Explore was loading; this row belongs to
+      // nobody in the current session.
+      if (epoch !== authEpoch) return [];
+      moodCache = { key, items, ts: Date.now() };
+      return items;
+    } catch (err) {
+      logError('moods', err);
+      throw err;
+    }
+  });
+  ipcMain.handle('wavy:mood-playlist', async (_e, browseId: string, params: string) => {
+    // The first playlist a mood opens can be personalised; never hand one
+    // account the playlist cached for another.
+    const epoch = authEpoch;
+    const key = `${epoch}|${isSignedIn() ? 'authed' : 'anon'}|${browseId}|${params}`;
+    if (moodPlaylistCache.has(key)) return moodPlaylistCache.get(key) ?? null;
+    const pending = moodPlaylistPending.get(key);
+    if (pending) return pending;
+    const request = getMoodPlaylist(String(browseId ?? ''), String(params ?? ''))
+      .then((item) => {
+        if (epoch !== authEpoch) return null;
+        moodPlaylistCache.set(key, item);
+        return item;
+      })
+      .finally(() => {
+        if (moodPlaylistPending.get(key) === request) moodPlaylistPending.delete(key);
+      });
+    moodPlaylistPending.set(key, request);
+    return request;
+  });
   // album / playlist / artist page in one shape — the renderer never guesses
   ipcMain.handle('wavy:collection', (_e, id: string) => getCollectionPage(String(id ?? '')));
 

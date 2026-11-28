@@ -8,9 +8,6 @@
 
 export const THUMB_SIZE = 544;
 
-/** Artwork size used for palette extraction — 24px canvas, 96px source is plenty. */
-export const THUMB_PALETTE_SIZE = 96;
-
 export interface ThumbLike {
   url?: string;
   width?: number;
@@ -45,11 +42,6 @@ function setSize(url: string, size: number): string {
 /** Rewrite a known YouTube image size token to a card-sized variant. */
 export function upscaleThumb(url: string | undefined | null): string | undefined {
   return url ? setSize(url, THUMB_SIZE) : undefined;
-}
-
-/** Rewrite a size token down to the small variant used for palette work. */
-export function paletteThumb(url: string | undefined | null): string | undefined {
-  return url ? setSize(url, THUMB_PALETTE_SIZE) : undefined;
 }
 
 /**

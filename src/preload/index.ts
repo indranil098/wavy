@@ -32,6 +32,10 @@ contextBridge.exposeInMainWorld('wavy', {
   homefeedMore: () => ipcRenderer.invoke('wavy:homefeed:more'),
   homefeedRefresh: () => ipcRenderer.invoke('wavy:homefeed:refresh'),
   playlist: (id: string) => ipcRenderer.invoke('wavy:playlist', id),
+  playlistPreview: (id: string, limit?: number) => ipcRenderer.invoke('wavy:playlist:preview', id, limit),
+  moods: () => ipcRenderer.invoke('wavy:moods'),
+  moodPlaylist: (browseId: string, params: string) =>
+    ipcRenderer.invoke('wavy:mood-playlist', browseId, params),
   collection: (id: string) => ipcRenderer.invoke('wavy:collection', id),
   accountPlaylists: () => ipcRenderer.invoke('wavy:account:playlists'),
   accountLiked: () => ipcRenderer.invoke('wavy:account:liked'),

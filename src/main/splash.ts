@@ -11,6 +11,7 @@
  */
 import { BrowserWindow, screen } from 'electron';
 import logo from '../../resources/logo-mark.png?inline';
+import haldenFont from '../../resources/halden.woff2?inline';
 
 export type SplashState = 'checking' | 'downloading' | 'installing' | 'error' | 'done';
 
@@ -42,7 +43,8 @@ function html(version: string): string {
   :root { color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: transparent; }
-  body { display: grid; place-items: center; overflow: hidden; font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
+  @font-face { font-family: "Halden"; src: url("${haldenFont}") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+  body { display: grid; place-items: center; overflow: hidden; font-family: 'Halden', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
   .card {
     position: relative; width: ${CARD_W}px; height: ${CARD_H}px; display: flex; align-items: center; gap: 18px;
     padding: 24px 26px; border-radius: 22px;
@@ -76,7 +78,7 @@ function html(version: string): string {
   .status { margin-top: 5px; font-size: 12.5px; color: #a2a2b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .track { margin-top: 15px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; opacity: 0; transition: opacity 0.2s ease; }
   .track.on { opacity: 1; }
-  .fill { height: 100%; width: 0%; border-radius: 2px; background: linear-gradient(90deg, #8a7bff, #cfc9ff); transition: width 0.35s ease; }
+  .fill { height: 100%; width: 0%; border-radius: 2px; background: linear-gradient(90deg, #d6d6dd, #ffffff); transition: width 0.35s ease; }
   .track.indeterminate .fill { width: 38%; animation: sweep 1.3s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
   @keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
   .version { position: absolute; right: 26px; bottom: 11px; font-size: 10px; letter-spacing: 0.06em; color: #55555f; }

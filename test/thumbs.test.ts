@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { widestThumb, paletteThumb, upscaleThumb } from '../src/shared/thumbs';
+import { widestThumb, upscaleThumb } from '../src/shared/thumbs';
 
 describe('widestThumb', () => {
   it('picks the widest entry', () => {
@@ -37,14 +37,5 @@ describe('upscaleThumb', () => {
     expect(upscaleThumb('https://i.ytimg.com/s544-c-k')).toBe('https://i.ytimg.com/s544-c-k');
     expect(upscaleThumb(undefined)).toBeUndefined();
     expect(upscaleThumb(null)).toBeUndefined();
-  });
-});
-
-describe('paletteThumb', () => {
-  it('downsizes to the palette variant', () => {
-    expect(paletteThumb('https://lh3.googleusercontent.com/a=w544-h544-l90-rj')).toBe(
-      'https://lh3.googleusercontent.com/a=w96-h96-l90-rj'
-    );
-    expect(paletteThumb('https://i.ytimg.com/s544-c-k')).toBe('https://i.ytimg.com/s96-c-k');
   });
 });

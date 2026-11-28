@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
-import { paletteThumb, trackThumb, upscaleThumb } from '../../../shared/thumbs';
+import { trackThumb, upscaleThumb } from '../../../shared/thumbs';
 import { QueuePanel } from './QueuePanel';
 import { TrackMenu } from './TrackMenu';
 import { anchorFromEvent, openTrackMenu } from './ContextMenu';
@@ -33,143 +33,6 @@ function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-interface Palette {
-  c1: string;
-  c2: string;
-}
-
-const FALLBACK: Palette = { c1: '#4a4276', c2: '#2a2547' };
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = 0;
-  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-  else if (max === g) h = (b - r) / d + 2;
-  else h = (r - g) / d + 4;
-  return [h * 60, s, l];
-}
-
-const css = (r: number, g: number, b: number) => `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
-
-/**
- * Mochy rule: one artwork powers the whole identity. The extracted dominant
- * colour becomes the app accent (buttons, active states, chips) via CSS vars,
- * with the fixed token palette as fallback until a track loads.
- */
-function applyArtAccent(pal: Palette): void {
-  const m = pal.c1.match(/(\d+),\s*(\d+),\s*(\d+)/);
-  if (!m) return;
-  const root = document.documentElement.style;
-  root.setProperty('--accent', pal.c1);
-  root.setProperty('--accent-rgb', `${m[1]}, ${m[2]}, ${m[3]}`);
-}
-
-function hueOf(r: number, g: number, b: number): number {
-  const [h] = rgbToHsl(r, g, b);
-  return h;
-}
-
-/**
- * Album-art palette: dominant-color bucketing on a tiny canvas (keeps distinct
- * hues instead of averaging busy covers into mud), then pear-desktop's
- * luminosity clamp. Second tone via hue shift. Neutral fallback on failure.
- * Results are cached per videoId — extraction is expensive and a re-render of
- * the same track must not recompute (or flash the previous track's colours).
- */
-const paletteCache = new Map<string, Palette>();
-
-async function extractPalette(src: string | undefined, videoId?: string): Promise<Palette> {
-  if (videoId) {
-    const hit = paletteCache.get(videoId);
-    if (hit) return hit;
-  }
-  // small artwork is plenty for a 24px sampling canvas — the 544px data-URL
-  // used to be fetched and decoded just to be averaged into 576 pixels
-  const paletteSrc = paletteThumb(src);
-  const load = async (url: string) => {
-    const dataUrl = await window.wavy.imgdata(url);
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = dataUrl;
-    });
-  };
-
-  const candidates = [
-    ...(paletteSrc ? [paletteSrc] : []),
-    ...(videoId ? [`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`] : [])
-  ];
-
-  for (const url of candidates) {
-    try {
-      const img = await load(url);
-      const size = 24;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(img, 0, 0, size, size);
-      const { data } = ctx.getImageData(0, 0, size, size);
-
-      const buckets = new Map<number, { r: number; g: number; b: number; n: number; sat: number }>();
-      for (let i = 0; i < data.length; i += 4) {
-        const rr = data[i];
-        const gg = data[i + 1];
-        const bb = data[i + 2];
-        const max = Math.max(rr, gg, bb);
-        const min = Math.min(rr, gg, bb);
-        if (max < 26 || max - min < 14) continue; // skip near-black & gray
-        const key = ((rr >> 4) << 8) | ((gg >> 4) << 4) | (bb >> 4);
-        const e = buckets.get(key) ?? { r: 0, g: 0, b: 0, n: 0, sat: 0 };
-        e.r += rr; e.g += gg; e.b += bb; e.n += 1; e.sat += (max - min) / max;
-        buckets.set(key, e);
-      }
-
-      const colors = [...buckets.values()]
-        .map((e) => ({
-          r: e.r / e.n, g: e.g / e.n, b: e.b / e.n,
-          weight: (e.sat / e.n) * Math.log(e.n + 1),
-          hue: hueOf(e.r / e.n, e.g / e.n, e.b / e.n)
-        }))
-        .sort((a, b) => b.weight - a.weight);
-      if (!colors.length) continue;
-
-      // luminosity clamp (pear-desktop)
-      let [r1, g1, b1] = [colors[0].r, colors[0].g, colors[0].b];
-      for (let i = 0; i < 20; i++) {
-        const lum = (0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1) / 255;
-        if (lum <= 0.34) break;
-        r1 *= 0.86; g1 *= 0.86; b1 *= 0.86;
-      }
-      const second = colors.find((c) => Math.abs(c.hue - colors[0].hue) > 40) ?? colors[colors.length - 1];
-      let [r2, g2, b2] = [second.r, second.g, second.b];
-      for (let i = 0; i < 20; i++) {
-        const lum = (0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2) / 255;
-        if (lum <= 0.26) break;
-        r2 *= 0.84; g2 *= 0.84; b2 *= 0.84;
-      }
-      const pal = { c1: css(r1, g1, b1), c2: css(r2, g2, b2) };
-      if (videoId) {
-        paletteCache.set(videoId, pal);
-        if (paletteCache.size > 120) {
-          const oldest = paletteCache.keys().next().value;
-          if (oldest !== undefined) paletteCache.delete(oldest);
-        }
-      }
-      return pal;
-    } catch {
-      continue; // tainted canvas or dead URL — try next
-    }
-  }
-  return FALLBACK;
 }
 
 /** Artwork with a fallback chain — yt3 thumb → i.ytimg variants. */
@@ -751,31 +614,6 @@ export function Player() {
     else setFullQueueOpen(false);
   }, [expanded]);
 
-  const [pal, setPal] = useState<Palette>(FALLBACK);
-  const thumb = track?.thumb;
-  const videoId = track?.videoId;
-
-  useEffect(() => {
-    // never show the previous track's colours — reset first, then reuse the
-    // cached palette when we have one
-    const cached = videoId ? paletteCache.get(videoId) : undefined;
-    setPal(cached ?? FALLBACK);
-    if (cached) {
-      applyArtAccent(cached);
-      return;
-    }
-    let alive = true;
-    extractPalette(thumb, videoId).then((p) => {
-      if (alive) {
-        setPal(p);
-        applyArtAccent(p);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [thumb, videoId]);
-
   useEffect(() => {
     // loudness: element volume before the graph exists (follows device changes
     // natively), master gain after — the store handles both paths
@@ -1002,7 +840,6 @@ export function Player() {
         transition={{ duration: 0.3, ease: 'easeOut' }}
       >
         <div className="np-bg" aria-hidden="true">
-          <div className="np-flat" style={{ background: pal.c1 }} />
           <AnimatePresence initial={false}>
             <motion.div
               key={track.videoId}

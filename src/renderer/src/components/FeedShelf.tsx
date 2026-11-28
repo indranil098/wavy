@@ -101,7 +101,7 @@ export function Shelf({ section }: { section: FeedSection }) {
       <h2 className="section-title section-rule">{section.title}</h2>
       <ShelfScroller rowClassName={`shelf ${shown ? 'in' : ''}`}>
         <div ref={inViewRef} className="shelf-anchor" aria-hidden="true" />
-        {section.items.slice(0, 16).map((item, i) => (
+        {section.items.slice(0, 20).map((item, i) => (
           <FeedCard key={`${item.id}-${i}`} item={item} index={shown ? i : -1} />
         ))}
       </ShelfScroller>

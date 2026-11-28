@@ -31,6 +31,13 @@ export interface FeedSection {
   items: FeedItem[];
 }
 
+/** One mood/genre button scraped from the account's Explore page. */
+export interface MoodItem {
+  title: string;
+  browseId: string;
+  params: string;
+}
+
 /** Turn a feed/search song row into the playable shape the queue speaks. */
 export function feedTrack(item: FeedItem): Track {
   return {
@@ -124,4 +131,65 @@ export function dedupeSections(sections: FeedSection[], maxSections = MAX_FEED_S
     if (!existing) byTitle.set(title, bucket);
   }
   return [...byTitle.values()].filter((s) => s.items.length > 0).slice(0, maxSections);
+}
+
+/**
+ * A small, stable seed from the local calendar day. Two calls on the same
+ * day return the same number, so a shuffled row does not reorder on every
+ * re-render or view switch.
+ */
+export function daySeed(now = new Date()): number {
+  return now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+}
+
+/** Deterministic Fisher–Yates; `seed` is any integer. */
+export function seededShuffle<T>(items: T[], seed: number): T[] {
+  let state = (seed >>> 0) || 1;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * The mood row is curated, not alphabetical: these are the broad feelings
+ * people actually pick from. Anything else the account's Explore page offers
+ * fills the remaining slots in the order YouTube returned it, so a regional
+ * or seasonal mood still appears when it is available.
+ */
+const MOOD_ORDER = [
+  'Chill',
+  'Romance',
+  'Party',
+  'Feel good',
+  'Energize',
+  'Workout',
+  'Focus',
+  'Sleep',
+  'Sad',
+  'Commute',
+  'Gaming',
+  'Monsoon'
+];
+
+export function pickMoods(items: MoodItem[], limit = 12): MoodItem[] {
+  const byTitle = new Map(items.map((item) => [item.title.trim().toLowerCase(), item]));
+  const out: MoodItem[] = [];
+  for (const title of MOOD_ORDER) {
+    const item = byTitle.get(title.toLowerCase());
+    if (!item) continue;
+    out.push(item);
+    byTitle.delete(title.toLowerCase());
+  }
+  for (const item of byTitle.values()) {
+    if (out.length >= limit) break;
+    out.push(item);
+  }
+  return out.slice(0, limit);
 }

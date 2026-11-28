@@ -39,7 +39,23 @@ const TITLES = [
   ['Bright Static', 'Moth Radio'],
   ['Half Awake', 'Loop Theory'],
   ['Signal Fade', 'Cassette Fever'],
-  ['Long Way Down', 'Hollow Pines']
+  ['Long Way Down', 'Hollow Pines'],
+  ['Low Tide', 'Moth Radio'],
+  ['Glass Highway', 'Vaporline'],
+  ['Static Bloom', 'Sea of Wires'],
+  ['Afterglow', 'Cassette Fever'],
+  ['Northbound', 'Loop Theory'],
+  ['Velvet Noise', 'Hollow Pines'],
+  ['Still Life', 'Vaporline'],
+  ['Nightcall', 'Moth Radio'],
+  ['Drift', 'Sea of Wires'],
+  ['Echo Park', 'Loop Theory'],
+  ['Blue Room', 'Cassette Fever'],
+  ['Daybreak', 'Hollow Pines'],
+  ['Fever Dream', 'Vaporline'],
+  ['Sundial', 'Moth Radio'],
+  ['Wireframe', 'Sea of Wires'],
+  ['Slow Motion', 'Loop Theory']
 ] as const;
 
 function track(i: number): Track {
@@ -54,7 +70,7 @@ function track(i: number): Track {
   };
 }
 
-const all = Array.from({ length: 12 }, (_, i) => track(i));
+const all = Array.from({ length: 28 }, (_, i) => track(i));
 
 function shelf(title: string, idx: number, count: number, shape?: 'circle' | 'square') {
   return {
@@ -72,10 +88,38 @@ function shelf(title: string, idx: number, count: number, shape?: 'circle' | 'sq
   };
 }
 
+const discoverMix = {
+  id: 'RDmock_discover',
+  kind: 'playlist' as const,
+  title: 'Discover Mix',
+  subtitle: 'Playlist · made for you',
+  thumb: thumb(3)
+};
+
+const MOODS = [
+  ['Chill', 'mood-chill'],
+  ['Romance', 'mood-romance'],
+  ['Party', 'mood-party'],
+  ['Feel good', 'mood-feelgood'],
+  ['Energize', 'mood-energize'],
+  ['Workout', 'mood-workout'],
+  ['Focus', 'mood-focus'],
+  ['Sleep', 'mood-sleep'],
+  ['Sad', 'mood-sad'],
+  ['Commute', 'mood-commute'],
+  ['Gaming', 'mood-gaming'],
+  ['Monsoon', 'mood-monsoon']
+] as const;
+
 const FEED = [
-  shelf('Start radio', 0, 6, 'circle'),
-  shelf('Made for you', 6, 6),
-  shelf('New releases', 3, 6)
+  shelf('Listen again', 0, 20),
+  {
+    title: 'Your daily discover',
+    items: [discoverMix, ...shelf('', 4, 8).items]
+  },
+  shelf('Made for you', 8, 10),
+  shelf('New releases', 12, 8),
+  shelf('Start radio', 16, 6, 'circle')
 ];
 
 function searchItem(t: Track, kind: 'song' | 'album' | 'artist' | 'playlist') {
@@ -123,6 +167,25 @@ export function installMockWavy(): void {
     async playlist() {
       return all;
     },
+    async playlistPreview() {
+      return all.slice(0, 16);
+    },
+    async moods() {
+      return MOODS.map(([title, key]) => ({
+        title,
+        browseId: `FEmusic_moods_and_genres_category-${key}`,
+        params: `mock-${key}`
+      }));
+    },
+    async moodPlaylist(_browseId: string, _params: string) {
+      return {
+        id: 'PLmock-mood',
+        kind: 'playlist' as const,
+        title: 'Mood Mix',
+        subtitle: 'Playlist',
+        thumb: thumb(5)
+      };
+    },
     async collection() {
       return {
         id: 'mock',
@@ -154,7 +217,7 @@ export function installMockWavy(): void {
       ];
     },
     async accountLiked() {
-      return null;
+      return [all[2], all[7], all[11]];
     },
     async accountLike() {
       return false;
@@ -174,10 +237,10 @@ export function installMockWavy(): void {
       return [{ id: 'mock', name: 'Mock', wordLevel: false, note: 'browser harness' }];
     },
     async authStatus() {
-      return { authed: false, account: null };
+      return { authed: true, account: { name: 'Wavy Listener', email: 'listener@wavy.local', thumb: thumb(9) } };
     },
     async authConnect() {
-      return { authed: false, account: null };
+      return { authed: true, account: { name: 'Wavy Listener', email: 'listener@wavy.local', thumb: thumb(9) } };
     },
     async authDisconnect() {
       return { authed: false, account: null };
@@ -206,9 +269,9 @@ export function installMockWavy(): void {
     },
     async libraryGet() {
       return {
-        recents: all.slice(0, 5),
-        likes: { 'mock-2': true, 'mock-7': true },
-        likedTracks: [all[2], all[7]],
+        recents: all.slice(0, 24),
+        likes: { 'mock-2': true, 'mock-7': true, 'mock-11': true },
+        likedTracks: [all[2], all[7], all[11]],
         session: { queue: all.slice(0, 6), index: 0 },
         settings: {}
       };

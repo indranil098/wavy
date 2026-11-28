@@ -1,4 +1,5 @@
 import type { Track, StreamInfo, LyricLine } from './types';
+import type { FeedItem, MoodItem } from './feed';
 import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
 
@@ -113,6 +114,12 @@ declare global {
       homefeedMore(): Promise<{ shelves: Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>; hasMore: boolean }>;
       homefeedRefresh(): Promise<Array<{ title: string; items: Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; shape?: 'circle' | 'square'; title: string; subtitle: string; thumb?: string; author?: string; artistId?: string; duration?: number; album?: string; albumId?: string }> }>>;
       playlist(id: string): Promise<Track[]>;
+      /** first page only — used by the Daily Discovery hero */
+      playlistPreview(id: string, limit?: number): Promise<Track[]>;
+      /** mood/genre buttons from the signed-in user's Explore page */
+      moods(): Promise<MoodItem[]>;
+      /** first playlist inside a mood category */
+      moodPlaylist(browseId: string, params: string): Promise<FeedItem | null>;
       collection(id: string): Promise<CollectionPageShape>;
       /** playlists saved in the signed-in YouTube Music library; [] when signed out */
       accountPlaylists(): Promise<Array<{ id: string; kind: 'song' | 'album' | 'playlist' | 'artist'; title: string; subtitle: string; thumb?: string }>>;

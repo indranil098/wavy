@@ -1,13 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { useStore, type FeedItem } from '../store';
-import type { Track } from '../../../shared/types';
-import { trackThumb } from '../../../shared/thumbs';
-import { Artwork } from './Artwork';
-import { Icon } from './Icons';
+import { useStore } from '../store';
+import { daySeed, seededShuffle, type FeedSection } from '../../../shared/feed';
+import { trackToFeedItem } from '../../../shared/daily';
+import { DiscoveryHero } from './DiscoveryHero';
+import { RecentGrid } from './RecentGrid';
+import { MoodRail } from './MoodRail';
 import { Shelf } from './FeedShelf';
 import { ShelfSkeleton } from './ShelfSkeleton';
-import { anchorFromEvent, openTrackMenu } from './ContextMenu';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -17,115 +17,8 @@ function greeting(): string {
   return 'Good evening.';
 }
 
-/**
- * Mochy-style speed dials: big tactile tiles for the tracks you are one tap
- * away from playing — recents first, then the feed's top songs.
- */
-function SpeedDials() {
-  const recents = useStore((s) => s.recents);
-  const homeFeed = useStore((s) => s.homeFeed);
-  const playFeedSong = useStore((s) => s.playFeedSong);
-  const currentId = useStore((s) => s.queue[s.index]?.videoId);
-
-  const DIAL_LIMIT = 8;
-  const candidates: FeedItem[] = [];
-  const seen = new Set<string>();
-  for (const t of recents.slice(0, 12)) {
-    if (seen.has(t.videoId)) continue;
-    seen.add(t.videoId);
-    candidates.push({
-      id: t.videoId,
-      kind: 'song',
-      title: t.title,
-      subtitle: t.author,
-      thumb: t.thumb,
-      author: t.author,
-      duration: t.duration,
-      album: t.album
-    });
-  }
-  for (const section of homeFeed) {
-    for (const item of section.items) {
-      if (item.kind !== 'song' || seen.has(item.id)) continue;
-      seen.add(item.id);
-      candidates.push(item);
-    }
-  }
-
-  // One tile per record first; if eight distinct covers are not available,
-  // fill the remaining slots with another song from the same record.
-  const coverKey = (item: FeedItem) =>
-    item.album?.trim().toLowerCase() || item.thumb || item.id;
-  const dials: FeedItem[] = [];
-  const seenCovers = new Set<string>();
-  for (const item of candidates) {
-    if (dials.length >= DIAL_LIMIT) break;
-    const key = coverKey(item);
-    if (seenCovers.has(key)) continue;
-    seenCovers.add(key);
-    dials.push(item);
-  }
-  if (dials.length < DIAL_LIMIT) {
-    for (const item of candidates) {
-      if (dials.length >= DIAL_LIMIT) break;
-      if (dials.includes(item)) continue;
-      dials.push(item);
-    }
-  }
-
-  if (!dials.length) return null;
-
-  return (
-    <section className="dials-section">
-      <h2 className="section-title section-rule">Speed dials</h2>
-      <div className="dials-grid">
-        {dials.map((d, i) => {
-          const art = trackThumb({ videoId: d.id, thumb: d.thumb });
-          const menuTrack: Track = {
-            videoId: d.id,
-            title: d.title,
-            author: d.author || d.subtitle || '',
-            thumb: d.thumb,
-            duration: d.duration,
-            album: d.album
-          };
-          return (
-            <motion.button
-              key={d.id}
-              type="button"
-              className={`dial ${d.id === currentId ? 'is-current' : ''}`}
-              onClick={() => playFeedSong(d)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openTrackMenu(menuTrack, anchorFromEvent(e));
-              }}
-              title={d.title}
-              initial={{ opacity: 0, y: 22, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay: Math.min(i * 0.05, 0.35), type: 'spring', damping: 19, stiffness: 260, mass: 0.9 }}
-              whileHover={{ y: -4 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <span className="dial-art">
-                <Artwork displayWidth={120} className="dial-img" src={art} />
-              </span>
-              <span className="dial-copy">
-                <span className="dial-name">{d.title}</span>
-                <span className="dial-sub">
-                  {d.author || d.subtitle || (d.kind === 'album' ? 'Album' : 'Song')}
-                </span>
-              </span>
-              <span className="dial-play" aria-hidden="true">
-                <Icon name="play" size={15} />
-              </span>
-            </motion.button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
+/** The generic feed repeats these — Home renders its own version, once. */
+const REPEATED_SHELVES = /^(listen again|your daily discover|listen together)$/i;
 
 export function Home() {
   const homeFeed = useStore((s) => s.homeFeed);
@@ -136,11 +29,26 @@ export function Home() {
   const loadMoreFeed = useStore((s) => s.loadMoreFeed);
   const recents = useStore((s) => s.recents);
   const auth = useStore((s) => s.auth);
+  const hydrated = useStore((s) => s.hydrated);
+  const dailyDiscovery = useStore((s) => s.dailyDiscovery);
+  const dailyState = useStore((s) => s.dailyState);
+  const loadDailyDiscovery = useStore((s) => s.loadDailyDiscovery);
+  const loadMoods = useStore((s) => s.loadMoods);
   const error = useStore((s) => s.error);
   const refreshHome = useStore((s) => s.refreshHome);
   const setView = useStore((s) => s.setView);
   const goToSearch = () => setView('search');
   const sentinel = useRef<HTMLDivElement>(null);
+
+  // Daily Discovery is ready before the feed when the listener has history;
+  // once the account's Discover Mix arrives, the stored row upgrades in place.
+  useEffect(() => {
+    if (hydrated) void loadDailyDiscovery();
+  }, [hydrated, homeState, auth.authed, homeFeed, loadDailyDiscovery]);
+
+  useEffect(() => {
+    if (hydrated && auth.authed) void loadMoods();
+  }, [hydrated, auth.authed, loadMoods]);
 
   // Loads the next shelves while the sentinel is still 600px above the bottom;
   // after a failed page it waits for Try Again rather than retrying every scroll.
@@ -156,6 +64,27 @@ export function Home() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [feedHasMore, feedLoadingMore, feedMoreError, loadMoreFeed, homeFeed.length]);
+
+  // Listen again is the account's own shelf, shuffled on a daily seed so it
+  // feels different from Recent without reshuffling on every render.
+  const listenAgain = useMemo(() => {
+    const section = homeFeed.find((s) => /^listen again$/i.test(s.title.trim()));
+    const fromFeed = section?.items.filter((item) => item.kind === 'song') ?? [];
+    const fallback = recents.map(trackToFeedItem);
+    // Never trade the account's shelf for local history: keep every song it
+    // gave us, then top up a short shelf with the device's own recents.
+    const base = fromFeed.length ? fromFeed : fallback;
+    const shuffled = seededShuffle(base, daySeed());
+    if (!fromFeed.length || fromFeed.length >= 6) return shuffled.slice(0, 20);
+    const seen = new Set(shuffled.map((item) => item.id));
+    const fill = seededShuffle(fallback.filter((item) => !seen.has(item.id)), daySeed() + 1);
+    return [...shuffled, ...fill].slice(0, 20);
+  }, [homeFeed, recents]);
+
+  const genericShelves = homeFeed.filter((section) => !REPEATED_SHELVES.test(section.title.trim()));
+  const listenAgainSection: FeedSection | null = listenAgain.length
+    ? { title: 'Listen again', items: listenAgain }
+    : null;
 
   return (
     <div className="page home-page">
@@ -179,11 +108,14 @@ export function Home() {
         </div>
       )}
 
-      <SpeedDials />
+      <DiscoveryHero items={dailyDiscovery} loading={dailyState === 'loading'} />
+      <RecentGrid />
+      <MoodRail />
+      {listenAgainSection && <Shelf section={listenAgainSection} />}
 
       {homeState === 'loading' && <div className="hint">Loading your feed…</div>}
 
-      {homeFeed.map((section, i) => (
+      {genericShelves.map((section, i) => (
         <Shelf key={`${section.title}-${i}`} section={section} />
       ))}
 
@@ -198,7 +130,7 @@ export function Home() {
         </div>
       )}
 
-      {homeState === 'ready' && homeFeed.length === 0 && recents.length === 0 && (
+      {homeState === 'ready' && homeFeed.length === 0 && recents.length === 0 && dailyDiscovery.length === 0 && (
         <div className="home-hints">
           <div className="hint-card">
             <span className="hint-kbd">▸</span>

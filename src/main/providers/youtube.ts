@@ -1,7 +1,7 @@
 import { Innertube, Platform } from 'youtubei.js';
 import type { Track, QualityInfo, StreamInfo } from '../../shared/types';
 import { widestThumb, upscaleThumb, type ThumbLike } from '../../shared/thumbs';
-import { pickKind, textOf, type FeedItem, type FeedSection } from '../../shared/feed';
+import { pickKind, textOf, type FeedItem, type FeedSection, type MoodItem } from '../../shared/feed';
 import { mintContentPot } from './poToken';
 import { storedCookie } from './auth';
 import { logError, mainLog } from '../log';
@@ -870,6 +870,124 @@ export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
     return albumTracks(client, playlistId);
   }
   return (await playlistPage(client, playlistId)).tracks;
+}
+
+
+/**
+ * First-page playlist preview for the Daily Discovery hero. Unlike
+ * getPlaylistTracks this never follows continuations: Discover Mix can be
+ * 100+ songs and the hero only needs the opening handful, so start-up pays
+ * for one request instead of a full crawl.
+ */
+export async function getPlaylistPreview(playlistId: string, limit = 16): Promise<Track[]> {
+  if (!playlistId) return [];
+  const cap = Math.max(1, Math.min(30, Math.floor(limit) || 16));
+  const client = await getClient();
+  if (playlistId.startsWith('MPREb') || playlistId.startsWith('MPR')) {
+    return (await albumTracks(client, playlistId)).slice(0, cap);
+  }
+  type PlaylistPage = { items?: RawRow[] };
+  const page = (await client.music.getPlaylist(playlistId)) as unknown as PlaylistPage;
+  const out: Track[] = [];
+  const seen = new Set<string>();
+  for (const row of page.items ?? []) {
+    if (!row.id || seen.has(row.id)) continue;
+    const track = trackFromRow(row);
+    if (!track) continue;
+    seen.add(row.id);
+    out.push(track);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+/**
+ * Mood/genre buttons from the signed-in Explore page. YouTube Music has no
+ * getMoods() in youtubei.js v18, so read the navigation buttons directly.
+ * The Explore page is account-scoped, which is what makes the row personal.
+ */
+export async function getMoods(): Promise<MoodItem[]> {
+  const client = await getClient();
+  type Explore = {
+    sections?: Array<{ header?: unknown; contents?: Array<Record<string, unknown>> }>;
+  };
+  const explore = (await client.music.getExplore()) as unknown as Explore;
+  const out: MoodItem[] = [];
+  const seen = new Set<string>();
+  for (const section of explore.sections ?? []) {
+    if (!/mood/i.test(textOf(section.header))) continue;
+    for (const raw of section.contents ?? []) {
+      const name = textOf(raw.button_text).trim();
+      const payload = (raw.endpoint as { payload?: { browseId?: string; params?: string } } | undefined)?.payload;
+      const browseId = payload?.browseId;
+      const params = payload?.params;
+      if (!name || !browseId || !params) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ title: name, browseId, params });
+    }
+  }
+  return out;
+}
+
+type MoodCard = {
+  title?: unknown;
+  navigationEndpoint?: { browseEndpoint?: { browseId?: string } };
+};
+
+/** Depth-first: the first real playlist card in a mood category browse. */
+function firstPlaylistCard(node: unknown): { title: string; id: string; thumb?: string } | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = firstPlaylistCard(child);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const key of ['musicTwoRowItemRenderer', 'musicResponsiveListItemRenderer']) {
+    const raw = obj[key];
+    if (!raw || typeof raw !== 'object') continue;
+    const card = raw as MoodCard;
+    const title = textOf(card.title).trim();
+    const id = card.navigationEndpoint?.browseEndpoint?.browseId ?? '';
+    if (!title || !id) continue;
+    if (!id.startsWith('VL') && !id.startsWith('PL') && !id.startsWith('RD')) continue;
+    const thumb = upscaleThumb(widestThumb(firstThumbList(card)));
+    return { title, id, thumb };
+  }
+  for (const value of Object.values(obj)) {
+    const found = firstPlaylistCard(value);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Open a mood without inventing a second collection page: tap a mood, take
+ * the first playlist YouTube offers for it, and hand that to the existing
+ * playlist view. Cached in main for the session, so reopening is instant.
+ */
+export async function getMoodPlaylist(browseId: string, params: string): Promise<FeedItem | null> {
+  if (!browseId || !params) return null;
+  const client = await getClient();
+  const response = (await client.actions.execute('/browse', {
+    browseId,
+    params,
+    client: 'YTMUSIC'
+  })) as unknown as { data?: unknown };
+  const data = response?.data ?? response;
+  const card = firstPlaylistCard(data);
+  if (!card) return null;
+  return {
+    id: card.id.replace(/^VL/, ''),
+    kind: 'playlist',
+    title: card.title,
+    subtitle: 'Playlist',
+    thumb: card.thumb
+  };
 }
 
 /* ------------------------------------------------------------------ account */

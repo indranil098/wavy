@@ -2,7 +2,7 @@
    Wavy design tokens — Mochy language, flat surfaces
    grey-black base (never pitch black), no gradients anywhere:
    every surface is a flat colour, depth comes from elevation +
-   frosted blur, identity from the artwork-derived accent.
+   frosted blur, identity from a fixed neutral accent.
    --------------------------------------------------------------- */
 :root {
   /* base surfaces — grey-black ladder */
@@ -23,12 +23,11 @@
   --text-dim: #a2a2b0;
   --text-faint: #6b6b7a;
 
-  /* accent — artwork-derived at runtime (set by the player),
-     violet fallback until a track is loaded */
-  --accent: #8a7bff;
-  --accent-rgb: 138, 123, 255;
-  --accent-soft: rgba(var(--accent-rgb), 0.16);
-  /* the old name used by several text accents; follow the artwork colour */
+  /* accent — one fixed neutral, never sampled from artwork */
+  --accent: #ffffff;
+  --accent-rgb: 255, 255, 255;
+  --accent-soft: rgba(var(--accent-rgb), 0.14);
+  /* the old name used by several text accents; follow the accent */
   --accent-strong: var(--accent);
 
   /* radii — large, generous (Mochy scale) */
@@ -40,10 +39,11 @@
      "animation speed is a user setting" */
   --speed: 1;
 
-  /* type — Beacon is the single family; its variable axis covers 100–900 */
-  --font-sans: 'Beacon', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-display: 'Beacon', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Beacon', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  /* type — Halden is the single family; its variable axis covers 100–900
+     and its figures are tabular by default, so readouts stay aligned */
+  --font-sans: 'Halden', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Halden', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Halden', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
 
   /* layout */
   --titlebar-h: 44px;

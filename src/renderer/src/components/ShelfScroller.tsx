@@ -7,9 +7,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
  */
 export function ShelfScroller({
   rowClassName,
+  wheelMode = 'horizontal',
   children
 }: {
   rowClassName?: string;
+  /** 'native' leaves a tall row to the page wheel; Shift+wheel still pages it. */
+  wheelMode?: 'horizontal' | 'native';
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -44,10 +47,11 @@ export function ShelfScroller({
     const el = viewport.current;
     if (!el) return;
     if (el.scrollWidth <= el.clientWidth) return;
+    if (wheelMode === 'native' && !e.shiftKey) return;
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     el.scrollLeft += e.deltaY;
     e.preventDefault();
-  }, []);
+  }, [wheelMode]);
 
   useEffect(() => {
     const el = viewport.current;

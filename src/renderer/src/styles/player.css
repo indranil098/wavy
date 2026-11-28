@@ -7,7 +7,7 @@
 /* ==========================================================================
    Now playing
    A smoked-glass slab floating over the record's own light. One disc, one
-   readout, one restrained accent pulled from the sleeve.
+   readout, one fixed neutral accent.
    ========================================================================== */
 
 .player {
@@ -55,8 +55,6 @@
 
 .np-bg { position: absolute; inset: 0; overflow: hidden; background: var(--np-ink); }
 
-.np-flat { position: absolute; inset: 0; opacity: 0.5; filter: blur(60px) saturate(1.5); transform: scale(1.2); }
-
 .np-bg-layer { position: absolute; inset: 0; }
 
 .np-bg-art {
@@ -73,10 +71,7 @@
 .np-bg-tint {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(58% 48% at 22% 16%, rgba(var(--accent-rgb), 0.4), transparent 72%),
-    radial-gradient(46% 44% at 84% 76%, rgba(var(--accent-rgb), 0.16), transparent 70%),
-    linear-gradient(180deg, rgba(6, 6, 9, 0.4) 0%, rgba(6, 6, 9, 0.62) 50%, rgba(5, 5, 8, 0.93) 100%);
+  background: linear-gradient(180deg, rgba(6, 6, 9, 0.4) 0%, rgba(6, 6, 9, 0.62) 50%, rgba(5, 5, 8, 0.93) 100%);
 }
 
 .np-bg-veil {
@@ -204,7 +199,7 @@
   position: absolute;
   inset: -12%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.32) 0%, rgba(var(--accent-rgb), 0.07) 52%, transparent 72%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 52%, transparent 72%);
   filter: blur(22px);
 }
 
@@ -889,7 +884,6 @@
 /* ---------------------------------------------------------- blur off */
 
 .no-blur .np-bg-art { display: none; }
-.no-blur .np-flat { opacity: 0.9; filter: none; }
 .no-blur .player-mini { backdrop-filter: none; background: var(--np-glass-solid); }
 .no-blur .np-rail .lyrics-src select { backdrop-filter: none; }
 

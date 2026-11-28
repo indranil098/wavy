@@ -8,7 +8,8 @@ import {
   reorderUpNext as reorderUpNextInQueue,
   type QueueTrack
 } from './queue/userQueue';
-import type { FeedItem, FeedSection, FeedKind } from '../../shared/feed';
+import { pickMoods, type FeedItem, type FeedSection, type FeedKind, type MoodItem } from '../../shared/feed';
+import { buildDailyFallback, trackToFeedItem } from '../../shared/daily';
 import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
 import { AutoDJ, type TransitionMode } from './audio/autodj';
@@ -26,6 +27,12 @@ let suggestToken = 0;
 // one owner at a time for the home feed — concurrent fetches used to
 // double-blank the shelf and let the loser's stale write win
 let feedToken = 0;
+// one owner for the daily hero — the local first paint must not overwrite a
+// slower Discover Mix answer, and a failed mix must not retry every render
+let dailyToken = 0;
+let dailyMixAttempt = '';
+// Explore is account-scoped too; a slow mood row must not land after a switch
+let moodToken = 0;
 // lyrics belong to one track at a time — an automix blend swaps the track
 // without a resolve, and a slow answer for the previous song must not land
 let lyricsToken = 0;
@@ -153,6 +160,16 @@ interface PlayerStore {
   updater: { status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'; next?: string; percent?: number; mbps?: number; message?: string };
   homeFeed: FeedSection[];
   homeState: 'idle' | 'loading' | 'ready';
+  /** Daily Discovery: the account's Discover Mix, or the local fallback while it loads. */
+  dailyDiscovery: FeedItem[];
+  dailyState: 'idle' | 'loading' | 'ready';
+  dailyDate: string;
+  dailyFromMix: boolean;
+  loadDailyDiscovery: (force?: boolean) => Promise<void>;
+  /** Mood/genre buttons from the signed-in user's Explore page. */
+  moods: MoodItem[];
+  moodsState: 'idle' | 'loading' | 'ready' | 'error';
+  loadMoods: (force?: boolean) => Promise<void>;
   /** BitChord feed: later shelves load as a sentinel nears the bottom */
   feedHasMore: boolean;
   feedLoadingMore: boolean;
@@ -261,6 +278,9 @@ async function fetchHomeFeed(refresh = false): Promise<void> {
     ]);
     if (token !== feedToken) return; // a newer fetch owns the feed state
     useStore.setState({ homeFeed: sections as FeedSection[], homeState: 'ready', feedHasMore: true });
+    // the feed is the personalisation source for the top sections — let them
+    // upgrade from the local fallback as soon as the account page lands
+    void useStore.getState().loadDailyDiscovery();
   } catch (err) {
     if (token !== feedToken) return;
     console.error('[wavy] home feed failed:', String(err).slice(0, 120));
@@ -271,6 +291,24 @@ async function fetchHomeFeed(refresh = false): Promise<void> {
       error: s.homeFeed.length ? undefined : 'The home feed failed to load'
     }));
   }
+}
+
+function localDayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The account's Daily Discover playlist, wherever it landed in the paged feed. */
+function findDiscoverMix(sections: FeedSection[]): FeedItem | null {
+  for (const section of sections) {
+    if (!/daily discover|discover mix/i.test(section.title)) continue;
+    const item = section.items.find((i) => i.kind === 'playlist' && /discover mix/i.test(i.title));
+    if (item) return item;
+  }
+  for (const section of sections) {
+    const item = section.items.find((i) => i.kind === 'playlist' && /discover mix/i.test(i.title));
+    if (item) return item;
+  }
+  return null;
 }
 
 /** Lyrics for exactly one track — the newest request owns the store. */
@@ -510,6 +548,12 @@ export const useStore = create<PlayerStore>((set, get) => ({
   updater: { status: 'idle' },
   homeFeed: [],
   homeState: 'idle',
+  dailyDiscovery: [],
+  dailyState: 'idle',
+  dailyDate: '',
+  dailyFromMix: false,
+  moods: [],
+  moodsState: 'idle',
   accountPlaylists: [],
   playlistsState: 'idle',
   feedHasMore: false,
@@ -629,6 +673,67 @@ export const useStore = create<PlayerStore>((set, get) => ({
     queueMicrotask(() => persistLibrary({ recents: [] }));
   },
 
+  loadDailyDiscovery: async (force = false) => {
+    const s = get();
+    const day = localDayKey();
+    const stale = s.dailyDate !== day;
+    // A ready YouTube mix is the destination; only a forced refresh or a new
+    // day should replace it. A local fallback is upgraded once the feed lands.
+    if (!force && !stale && (s.dailyFromMix || s.dailyState === 'loading')) return;
+    const feedSongs = s.homeFeed.flatMap((section) => section.items);
+    const local = buildDailyFallback(s.recents, s.likedTracks, feedSongs, 14);
+    if ((stale || !s.dailyDiscovery.length) && local.length) {
+      set({ dailyDiscovery: local, dailyState: 'ready', dailyDate: day, dailyFromMix: false });
+    } else if (stale) {
+      set({ dailyDiscovery: [], dailyState: 'ready', dailyDate: day, dailyFromMix: false });
+    }
+    if (!s.auth.authed) return;
+    const mix = findDiscoverMix(s.homeFeed);
+    if (!mix) return;
+    const attempt = `${day}:${mix.id}`;
+    if (!force && dailyMixAttempt === attempt) return;
+    dailyMixAttempt = attempt;
+    const token = ++dailyToken;
+    set({ dailyState: 'loading' });
+    try {
+      const tracks = await window.wavy.playlistPreview(mix.id, 16);
+      if (token !== dailyToken) return;
+      const items = tracks.map(trackToFeedItem);
+      if (items.length >= 4) {
+        set({ dailyDiscovery: items, dailyState: 'ready', dailyDate: day, dailyFromMix: true });
+      } else {
+        // A mix can open with mostly videos; keep the personal local row.
+        set({ dailyState: 'ready' });
+      }
+    } catch (err) {
+      if (token !== dailyToken) return;
+      console.error('[wavy] daily discover failed:', String(err).slice(0, 120));
+      set({ dailyState: 'ready' });
+    }
+  },
+
+  loadMoods: async (force = false) => {
+    const s = get();
+    if (!s.auth.authed) {
+      moodToken++;
+      set({ moods: [], moodsState: 'ready' });
+      return;
+    }
+    if (!force && (s.moodsState === 'loading' || s.moods.length)) return;
+    const token = ++moodToken;
+    set({ moodsState: 'loading' });
+    try {
+      const all = await window.wavy.moods();
+      if (token !== moodToken) return;
+      set({ moods: pickMoods(all), moodsState: 'ready' });
+    } catch (err) {
+      if (token !== moodToken) return;
+      console.error('[wavy] moods failed:', String(err).slice(0, 120));
+      set({ moods: [], moodsState: 'error' });
+    }
+  },
+
+
   setAuth: (a) => {
     // equality guard: cancelling the Google window or a profile re-enrichment
     // used to blank a perfectly good feed and refetch it anonymously
@@ -639,7 +744,20 @@ export const useStore = create<PlayerStore>((set, get) => ({
       set({ auth: a });
       return;
     }
-    set({ auth: a, homeFeed: [], homeState: 'loading' });
+    dailyMixAttempt = '';
+    dailyToken++;
+    moodToken++;
+    set({
+      auth: a,
+      homeFeed: [],
+      homeState: 'loading',
+      dailyDiscovery: [],
+      dailyState: 'idle',
+      dailyDate: '',
+      dailyFromMix: false,
+      moods: [],
+      moodsState: 'idle'
+    });
     // feed differs between anonymous and signed-in — refetch. The library and
     // the likes both belong to the account that just signed in, so pull those
     // too or the UI would keep showing the previous user's data.
@@ -647,13 +765,15 @@ export const useStore = create<PlayerStore>((set, get) => ({
     if (a.authed) {
       void get().syncLikes();
       void get().loadAccountPlaylists(true);
+      void get().loadMoods(true);
     } else {
-      set({ accountPlaylists: [], playlistsState: 'idle' });
+      set({ accountPlaylists: [], playlistsState: 'idle', moods: [], moodsState: 'ready' });
     }
   },
 
   refreshHome: () => {
-    set({ error: undefined });
+    dailyMixAttempt = '';
+    set({ error: undefined, dailyState: 'idle', dailyFromMix: false });
     void fetchHomeFeed(true);
   },
 
@@ -671,6 +791,8 @@ export const useStore = create<PlayerStore>((set, get) => ({
           feedHasMore: page.hasMore,
           feedLoadingMore: false
         }));
+        // the Discover Mix can sit on a later feed page; upgrade the hero then
+        void get().loadDailyDiscovery();
       })
       .catch((err) => {
         console.error('[wavy] feed next page failed:', String(err).slice(0, 120));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeSections, pickKind, textOf } from '../src/shared/feed';
+import { daySeed, dedupeSections, pickKind, pickMoods, seededShuffle, textOf } from '../src/shared/feed';
 import type { FeedSection } from '../src/shared/feed';
 
 describe('textOf', () => {
@@ -85,5 +85,37 @@ describe('dedupeSections', () => {
       { title: 'B', items: [{ id: '2', kind: 'song', title: 'y', subtitle: '' }] }
     ]);
     expect(out.map((s) => s.title)).toEqual(['A', 'B']);
+  });
+});
+describe('seededShuffle / daySeed', () => {
+  it('is stable for the same day and seed', () => {
+    const items = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const seed = daySeed(new Date(2026, 4, 12));
+    expect(seededShuffle(items, seed)).toEqual(seededShuffle(items, seed));
+    expect(seededShuffle(items, seed).sort()).toEqual([...items].sort());
+    expect(daySeed(new Date(2026, 4, 12))).toBe(seed);
+    expect(daySeed(new Date(2026, 4, 13))).not.toBe(seed);
+  });
+
+  it('usually changes the order across seeds', () => {
+    const items = Array.from({ length: 12 }, (_, i) => `i${i}`);
+    expect(seededShuffle(items, 1)).not.toEqual(seededShuffle(items, 2));
+  });
+});
+
+describe('pickMoods', () => {
+  const item = (title: string) => ({ title, browseId: `b-${title}`, params: `p-${title}` });
+
+  it('puts the broad moods first, in a human order', () => {
+    const all = ['Gaming', 'Workout', 'Chill', 'Romance', 'Party', 'Sleep'].map(item);
+    expect(pickMoods(all, 12).map((m) => m.title)).toEqual(['Chill', 'Romance', 'Party', 'Workout', 'Sleep', 'Gaming']);
+  });
+
+  it('fills the remaining slots with the account order and caps the row', () => {
+    const all = [item('Chill'), item('Romance'), item('Party'), ...Array.from({ length: 10 }, (_, i) => item(`Known ${i}`))];
+    const out = pickMoods(all, 6);
+    expect(out).toHaveLength(6);
+    expect(out.map((m) => m.title)).toEqual(['Chill', 'Romance', 'Party', 'Known 0', 'Known 1', 'Known 2']);
+    expect(pickMoods(all, 2).map((m) => m.title)).toEqual(['Chill', 'Romance']);
   });
 });
