@@ -2,18 +2,22 @@ import { BrowserWindow, session, safeStorage, app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserWindowType } from '../types';
+import { mainLog } from '../log';
+import { cookieHeaderFor, filterAuthCookies, hasYouTubeSession } from './authCookies';
 
 // Must be a persistent partition: Google rotates its session cookies
 // (SAPISIDTS/PSIDTS), so an in-memory partition loses the live session on every
 // restart and the stored cookie bundle goes stale within hours.
 const AUTH_PARTITION = 'persist:wavy-auth';
-const COOKIE_DOMAINS = ['.google.com', '.youtube.com', 'music.youtube.com', 'accounts.google.com', 'www.youtube.com'];
 
 interface StoredAuth {
   /** safeStorage-encrypted cookie bundle */
   enc?: string;
   account?: { name: string; email: string; thumb: string };
 }
+
+export type AuthVerdict = 'valid' | 'invalid' | 'unknown';
+export type ProbeSession = (cookie: string) => Promise<AuthVerdict>;
 
 let data: StoredAuth = {};
 let authWin: BrowserWindowType | null = null;
@@ -42,31 +46,18 @@ export function initAuth(): void {
   load();
 }
 
-/** Rebuild a Cookie header string from the captured cookies for a URL. */
-function cookieHeaderFor(cookies: Electron.Cookie[]): string {
-  return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-}
-
-function filterAuthCookies(all: Electron.Cookie[]): Electron.Cookie[] {
-  // The same names exist on .google.com and .youtube.com with different values.
-  // Prefer the youtube.com copies — SAPISID belongs to the session YouTube
-  // actually validates.
-  const rank = (c: Electron.Cookie) => (c.domain === '.youtube.com' ? 0 : 1);
-  const sorted = [...all].sort((a, b) => rank(a) - rank(b));
-  const seen = new Set<string>();
-  return sorted.filter((c) => {
-    if (!COOKIE_DOMAINS.some((d) => c.domain === d || c.domain?.endsWith(d))) return false;
-    if (seen.has(c.name)) return false;
-    seen.add(c.name);
-    return true;
-  });
-}
-
+/**
+ * The live cookie bundle for the API client.
+ *
+ * Requires a YouTube-domain session cookie, not just any SAPISID: the Google
+ * login POST writes its copy first, and only the redirect to YouTube writes
+ * the set that youtube.com requests actually carry.
+ */
 async function captureCookies(): Promise<string | null> {
   const ses = session.fromPartition(AUTH_PARTITION);
   const all = await ses.cookies.get({});
   const auth = filterAuthCookies(all);
-  if (!auth.some((c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID')) return null;
+  if (!hasYouTubeSession(auth)) return null;
   return cookieHeaderFor(auth);
 }
 
@@ -117,11 +108,17 @@ export async function refreshStoredCookie(): Promise<string | null> {
 }
 
 /**
- * Open the real Google sign-in (music.youtube.com redirects to accounts.google.com
- * when signed out). We never touch credentials — we only watch for the SAPISID
- * cookie that appears once the user has signed in, then capture the session.
+ * Open the real Google sign-in (music.youtube.com redirects to
+ * accounts.google.com when signed out). We never touch credentials — we watch
+ * for YouTube's own session cookies and only report success once `probe`
+ * confirms that youtube.com accepts the bundle.
+ *
+ * The old flow closed the window on the first SAPISID it saw. On a slower
+ * connection that cookie exists on .google.com while the page is still on its
+ * way to YouTube, so the app stored a bundle YouTube considered anonymous and
+ * then showed a connected account that could not load anything.
  */
-export async function openAuthWindow(onDone: (ok: boolean) => void): Promise<void> {
+export async function openAuthWindow(onDone: (ok: boolean) => void, probe: ProbeSession): Promise<void> {
   if (authWin) {
     authWin.focus();
     return;
@@ -139,49 +136,63 @@ export async function openAuthWindow(onDone: (ok: boolean) => void): Promise<voi
     }
   });
   let settled = false;
+  let checking = false;
+  let announced = false;
 
-  const finish = async (ok: boolean) => {
+  const finish = (cookie: string) => {
     if (settled) return;
     settled = true;
-    if (ok) {
-      const cookie = await captureCookies();
-      if (cookie) {
-        if (safeStorage.isEncryptionAvailable()) {
-          data.enc = safeStorage.encryptString(cookie).toString('base64');
-        }
-        save();
-      }
+    if (!safeStorage.isEncryptionAvailable()) {
+      mainLog('auth', 'safeStorage unavailable; refusing to store a session');
+      const win = authWin;
+      authWin = null;
+      win?.close();
+      onDone(false);
+      return;
     }
-    authWin?.close();
-    onDone(!!ok && !!data.enc);
+    data.enc = safeStorage.encryptString(cookie).toString('base64');
+    save();
+    mainLog('auth', 'sign-in confirmed by YouTube');
+    const win = authWin;
+    authWin = null;
+    win?.close();
+    onDone(true);
   };
+
+  // poll the partition (Google's sign-in SPA navigates internally, so there is
+  // no single redirect event to hang this off). A bundle is only accepted
+  // after youtube.com confirms it; otherwise the window stays open and the
+  // next poll retries with the cookies YouTube has written by then.
+  const poll = setInterval(async () => {
+    if (!authWin || settled || checking) return;
+    checking = true;
+    try {
+      const cookie = await captureCookies();
+      if (!cookie) return;
+      const verdict = await probe(cookie).catch(() => 'unknown' as const);
+      if (settled || !authWin) return;
+      if (verdict === 'valid') {
+        finish(cookie);
+      } else if (verdict === 'invalid' && !announced) {
+        announced = true;
+        mainLog('auth', 'YouTube cookies present, waiting for the session to be accepted');
+      }
+    } finally {
+      checking = false;
+    }
+  }, 1500);
 
   authWin.on('closed', () => {
     authWin = null;
+    clearInterval(poll);
     if (!settled) {
       settled = true;
-      onDone(!!data.enc);
+      mainLog('auth', 'sign-in window closed before a session was confirmed');
+      onDone(false);
     }
   });
 
-  // poll for the SAPISID cookie — Google sign-in SPA navigates internally
-  const poll = setInterval(async () => {
-    if (!authWin) {
-      clearInterval(poll);
-      return;
-    }
-    try {
-      const cookie = await captureCookies();
-      if (cookie) {
-        clearInterval(poll);
-        await finish(true);
-      }
-    } catch {
-      /* keep polling */
-    }
-  }, 1200);
-
-  await authWin.loadURL('https://music.youtube.com/');
+  await authWin.loadURL('https://music.youtube.com/').catch(() => undefined);
 }
 
 /** The partition session holding the user's Google cookies. */

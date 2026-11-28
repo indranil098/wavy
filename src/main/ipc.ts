@@ -12,10 +12,10 @@ import {
   clearStoredAuth,
   refreshStoredCookie
 } from './providers/auth';
-import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, resetFeedSession, searchEverything } from './providers/youtube';
+import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, isSignedIn, getSearchSuggestions, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
-import { logError } from './log';
+import { logError, mainLog } from './log';
 import { setMediaToolbarState } from './taskbar';
 import type { Track } from '../shared/types';
 import type { FeedSection } from '../shared/feed';
@@ -35,7 +35,6 @@ export function registerIpc() {
   const SESSION_TTL = 5 * 60 * 1000;
 
   ipcMain.handle('wavy:auth:status', async () => {
-    const { isSessionValid } = await import('./providers/youtube');
     // A captured bundle outlives the Google session inside it. Prefer the live
     // partition (cookies rotate server-side), then fall back to the stored blob.
     const live = await refreshStoredCookie().catch(() => null);
@@ -46,23 +45,30 @@ export function registerIpc() {
       return { authed: false, account: null };
     }
     if (!sessionCache || Date.now() - sessionCache.ts > SESSION_TTL) {
-      const ok = await isSessionValid(cookie).catch(() => false);
-      sessionCache = { ok, ts: Date.now() };
-      if (ok) {
+      const verdict = await probeSession(cookie).catch(() => 'unknown' as const);
+      if (verdict === 'unknown') {
+        // Offline or YouTube unreachable: never sign someone out over a blip.
+        sessionCache = { ok: true, ts: Date.now() };
+        return { authed: true, account: storedAccount() ?? null };
+      }
+      sessionCache = { ok: verdict === 'valid', ts: Date.now() };
+      if (verdict === 'valid') {
         invalidStrikes = 0;
       } else {
         invalidStrikes++;
+        mainLog('auth', `session rejected by YouTube (strike ${invalidStrikes}/3)`);
         if (invalidStrikes >= 3) {
-          console.warn('[wavy] session invalid 3× — clearing stored auth');
+          mainLog('auth', 'clearing stored session after three rejections');
           clearStoredAuth();
           sessionCache = null;
           invalidStrikes = 0;
-          return { authed: false, account: null };
         }
-        // tolerate the failure: trust the stored bundle until proven dead
+        // A bundle YouTube refuses is not a connection. Saying it is was how
+        // a broken sign-in ended up showing Disconnect over an empty app.
+        return { authed: false, account: null };
       }
-    } else if (sessionCache.ok) {
-      invalidStrikes = 0;
+    } else if (!sessionCache.ok) {
+      return { authed: false, account: null };
     }
     let account = storedAccount() ?? null;
     if (!account) {
@@ -80,11 +86,14 @@ export function registerIpc() {
   ipcMain.handle('wavy:auth:connect', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     const done = await new Promise<boolean>((resolve) => {
-      void openAuthWindow((ok) => resolve(ok));
+      // the window only reports success once youtube.com has accepted the
+      // captured bundle — a Google cookie alone is not a YouTube session
+      void openAuthWindow(resolve, probeSession);
     });
     // a fresh session invalidates any cached probe verdict
     sessionCache = null;
     invalidStrikes = 0;
+    if (!done) return { authed: false, account: null };
     // the feed is account-scoped — drop the paged session and the cache
     feedCache = null;
     resetFeedSession();
@@ -97,8 +106,8 @@ export function registerIpc() {
       account = null;
     }
     saveAccount(account);
-    if (done) void win?.webContents.send('wavy:auth-changed', { authed: true, account });
-    return { authed: done, account };
+    void win?.webContents.send('wavy:auth-changed', { authed: true, account });
+    return { authed: true, account };
   });
 
   ipcMain.handle('wavy:auth:disconnect', async (e) => {

@@ -43,15 +43,24 @@ export function isSignedIn(): boolean {
  * it as the check signed the user out on every launch. youtubei.js builds the
  * proper authenticated context, so trust its session flag instead.
  */
-export async function isSessionValid(cookieOverride?: string): Promise<boolean> {
+export async function probeSession(
+  cookieOverride?: string
+): Promise<'valid' | 'invalid' | 'unknown'> {
   const cookie = cookieOverride ?? storedCookie();
-  if (!cookie) return false;
+  if (!cookie) return 'invalid';
   try {
     const client = await Innertube.create({ cookie });
-    return client.session.logged_in;
-  } catch {
-    return false;
+    return client.session.logged_in ? 'valid' : 'invalid';
+  } catch (err) {
+    // Could not reach YouTube (offline, 429, a captcha wall): the session may
+    // still be fine, so this must not sign anyone out on its own.
+    mainLog('auth', `session probe failed: ${String(err).slice(0, 160)}`);
+    return 'unknown';
   }
+}
+
+export async function isSessionValid(cookieOverride?: string): Promise<boolean> {
+  return (await probeSession(cookieOverride)) === 'valid';
 }
 
 /** Best-effort account profile via YouTube Music itself (only when signed in). */
