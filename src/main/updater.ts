@@ -234,7 +234,10 @@ export function installUpdate() {
   // before the window tears down
   setTimeout(() => {
     try {
-      au.quitAndInstall(false, true);
+      // isSilent=true keeps NSIS quiet; forceRunAfter=true reopens Wavy once
+      // the one-click installer finishes. Previously this was false, which is
+      // what made every update show the assisted installation wizard.
+      au.quitAndInstall(true, true);
     } catch (err) {
       fileLog(`quitAndInstall failed: ${reason(err)}`);
     }

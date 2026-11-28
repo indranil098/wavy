@@ -36,9 +36,11 @@ win:
       arch: [x64]
 
 nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
-  allowElevation: true
+  # Discord-style per-user installer: installs and updates without an
+  # installation-mode/directory wizard. The default per-user target is the
+  # same %LOCALAPPDATA%\Programs\Wavy path existing installs already use.
+  oneClick: true
+  perMachine: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
 
