@@ -875,10 +875,51 @@ export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
 
 
 /**
+ * True when YouTube's own metadata says this id is a music video (a separate
+ * upload with its own still and length), not the catalogue recording. This is
+ * the authoritative signal: album and playlist rows label the real songs
+ * `MUSIC_VIDEO_TYPE_OMV` too, so the row's videoType cannot be trusted, while
+ * `music.getInfo` reports the page's own type — `ATV` is the catalogue cut.
+ */
+async function isMusicVideoId(client: Innertube, videoId: string): Promise<boolean> {
+  try {
+    const info = (await client.music.getInfo(videoId)) as unknown as {
+      tabs?: Array<{
+        content?: {
+          content?: {
+            contents?: Array<{
+              endpoint?: {
+                payload?: { watchEndpointMusicSupportedConfigs?: MusicVideoConfigs };
+              };
+            }>;
+          };
+        };
+      }>;
+    };
+    const rows = info.tabs?.[0]?.content?.content?.contents ?? [];
+    for (const row of rows) {
+      const type =
+        row.endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+      if (!type) continue;
+      return type === 'MUSIC_VIDEO_TYPE_OMV' || type === 'MUSIC_VIDEO_TYPE_UGC';
+    }
+    return false;
+  } catch {
+    // an unresolvable id is not a reason to blank the row
+    return false;
+  }
+}
+
+/**
  * First-page playlist preview for the Daily Discovery hero. Unlike
  * getPlaylistTracks this never follows continuations: Discover Mix can be
  * 100+ songs and the hero only needs the opening handful, so start-up pays
  * for one request instead of a full crawl.
+ *
+ * The hero is the app's front door, so a music video must never reach it: the
+ * mix happily mixes official videos and uploads in with the recordings, and
+ * their rows carry no view count to spot them by. Rows are filtered against
+ * YouTube's own per-video type before the handful is taken.
  */
 export async function getPlaylistPreview(playlistId: string, limit = 16): Promise<Track[]> {
   if (!playlistId) return [];
@@ -889,15 +930,25 @@ export async function getPlaylistPreview(playlistId: string, limit = 16): Promis
   }
   type PlaylistPage = { items?: RawRow[] };
   const page = (await client.music.getPlaylist(playlistId)) as unknown as PlaylistPage;
-  const out: Track[] = [];
+  const rows: RawRow[] = [];
   const seen = new Set<string>();
   for (const row of page.items ?? []) {
     if (!row.id || seen.has(row.id)) continue;
-    const track = trackFromRow(row);
-    if (!track) continue;
     seen.add(row.id);
-    out.push(track);
-    if (out.length >= cap) break;
+    rows.push(row);
+  }
+  // The mix interleaves videos with recordings and its rows carry no view
+  // count, so each candidate is checked against YouTube's own type. Fetched in
+  // small batches: enough to fill the row, never the whole mix at once.
+  const out: Track[] = [];
+  for (let at = 0; at < rows.length && out.length < cap; at += 8) {
+    const batch = rows.slice(at, at + 8);
+    const verdicts = await Promise.all(batch.map((row) => isMusicVideoId(client, row.id!)));
+    for (let i = 0; i < batch.length && out.length < cap; i++) {
+      if (verdicts[i]) continue;
+      const track = trackFromRow(batch[i]!);
+      if (track) out.push(track);
+    }
   }
   return out;
 }
