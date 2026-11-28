@@ -199,9 +199,8 @@ function SmartArt({ track, className }: { track: Track; className: string }) {
 
 /* ------------------------------------------------------------------ lyrics */
 
-// must match `.np-lyrics .lyrics-line` height in player.css — the scroll
-// anchor is computed from it, so a mismatch drifts a little further off-centre
-// with every line
+// fallback only — the live line box is measured from the DOM (the rail's type
+// scale moves with the viewport), and the scroll anchor is computed from it
 const LINE_STEP = 64;
 
 function LyricsSourcePicker() {
@@ -258,6 +257,11 @@ function Lyrics() {
 
   activeIdxRef.current = activeIdx;
 
+  // The line the rail is watching. Until the first timestamp nothing is
+  // "active" yet — anchoring on the opening line keeps the lyrics in the
+  // middle from the first frame instead of a dim smear against the top edge.
+  const anchorIdx = synced ? Math.max(activeIdx, 0) : -1;
+
   // karaoke sweep — 60fps fill driven straight from the audio clock
   useEffect(() => {
     if (!isWord) return;
@@ -294,6 +298,24 @@ function Lyrics() {
     });
   }, [lyrics, lyricsState]);
 
+  // Measure once per lyric set: the rail's height decides where the anchor
+  // line sits, and the step comes from the real CSS line box.
+  const [metrics, setMetrics] = useState({ viewH: 0, step: LINE_STEP });
+  useLayoutEffect(() => {
+    const view = listRef.current?.parentElement;
+    if (!view) return;
+    const measure = () => {
+      const line = listRef.current?.querySelector<HTMLElement>('.lyrics-line');
+      const viewH = view.clientHeight;
+      const step = line?.offsetHeight || LINE_STEP;
+      setMetrics((m) => (m.viewH === viewH && m.step === step ? m : { viewH, step }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(view);
+    return () => ro.disconnect();
+  }, [lyrics, lyricsState]);
+
   if (lyricsState !== 'ready' || !lyrics.length) {
     return (
       <div className="lyrics-empty">
@@ -302,24 +324,26 @@ function Lyrics() {
     );
   }
 
-  // keep the active line anchored a bit above center; clamp within list bounds
-  let offset = 0;
-  if (synced && activeIdx >= 0) {
-    const listEl = listRef.current;
-    const viewH = listEl?.parentElement?.clientHeight ?? 600;
-    offset = Math.max(0, activeIdx * LINE_STEP - viewH * 0.38);
-  }
+  // The anchor line's centre rests on the middle of the rail. Symmetric
+  // padding lets the first and last lines reach it, so the list never starts
+  // pinned to the top or stops short of the end.
+  const centerPad = synced ? Math.max(0, metrics.viewH / 2 - metrics.step / 2) : 0;
+  const offset = anchorIdx > 0 ? anchorIdx * metrics.step : 0;
 
   return (
     <div className="lyrics-viewport">
       <div
         ref={listRef}
         className={`lyrics-list ${synced ? 'is-synced' : ''}`}
-        style={{ transform: `translateY(-${offset}px)` }}
+        style={{
+          transform: `translateY(-${offset}px)`,
+          paddingTop: centerPad,
+          paddingBottom: centerPad
+        }}
       >
         {lyrics.map((line, i) => {
-          const dist = synced ? Math.abs(i - activeIdx) : 99;
-          const sung = synced && i <= activeIdx;
+          const dist = synced ? Math.abs(i - anchorIdx) : 99;
+          const sung = synced && i < anchorIdx;
           return (
             <div
               key={i}
@@ -327,7 +351,7 @@ function Lyrics() {
                 if (el) lineRefs.current.set(i, el);
                 else lineRefs.current.delete(i);
               }}
-              className={`lyrics-line ${i === activeIdx ? 'active' : ''}`}
+              className={`lyrics-line ${i === anchorIdx ? 'active' : ''}`}
               style={{
                 filter: `blur(${Math.min(dist, 3) * 1.4}px)`,
                 opacity: dist === 0 ? 1 : sung ? 0.55 : Math.max(0.28, 0.5 - dist * 0.04)
@@ -336,7 +360,8 @@ function Lyrics() {
             >
               {isWord && line.words ? (
                 line.words.map((w, j) => {
-                  const past = i < activeIdx;
+                  // the opening line reads fully before the song reaches it
+                  const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
                   const active = i === activeIdx;
                   return (
                     <span

@@ -252,7 +252,8 @@ export function Settings() {
                 {i < providers.length - 1 ? ', ' : ''}
               </span>
             ))}
-            . Thanks to the LRC.red family, LRCLIB, KuGou and the open synced-lyrics community.
+            . Thanks to the LRC.red family, LRCLIB, KuGou and the open synced-lyrics community;
+            YouTube Music supplies its own official lyrics.
           </small>
         </div>
       </section>

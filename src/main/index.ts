@@ -3,7 +3,8 @@ type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
 import { registerIpc } from './ipc';
 import { installThumbnailToolbar } from './taskbar';
-import { initUpdater } from './updater';
+import { initUpdater, installUpdate, observeUpdater, updaterAvailable } from './updater';
+import { createSplash, type Splash } from './splash';
 import { getStream, streamCache } from './providers/youtube';
 import { rerouteOnFailure } from './resolver';
 import { initAuth } from './providers/auth';
@@ -68,7 +69,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 
-function createWindow(): BrowserWindowType {
+function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
   const win = new BrowserWindow({
     width: 1920,
     height: 1078,
@@ -76,7 +77,7 @@ function createWindow(): BrowserWindowType {
     minWidth: 880,
     minHeight: 560,
     frame: false,
-    backgroundColor: '#0b0b0f',
+    backgroundColor: '#131318',
     show: false,
     title: 'Wavy',
     icon: join(import.meta.dirname, '../../resources/icon.ico'),
@@ -90,7 +91,9 @@ function createWindow(): BrowserWindowType {
     }
   });
 
-  win.once('ready-to-show', () => win.show());
+  // The splash owns the hand-off: the app stays hidden until it has painted
+  // behind the loader card, so opening Wavy never flashes an empty frame.
+  const ready = new Promise<void>((resolve) => win.once('ready-to-show', () => resolve()));
 
   installThumbnailToolbar(win);
 
@@ -100,7 +103,84 @@ function createWindow(): BrowserWindowType {
     win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   }
 
-  return win;
+  return { win, ready };
+}
+
+type BootPhase = 'pending' | 'none' | 'downloading' | 'installing';
+// a helper, not an inline ternary: TypeScript would freeze the narrowed type of
+// a `let` initialised with a literal and then reject the closure that changes it
+const initialBootPhase = (): BootPhase => (updaterAvailable() ? 'pending' : 'none');
+
+const SPLASH_MIN_MS = 1100;
+const UPDATE_WAIT_MS = 7000;
+const DOWNLOAD_WAIT_MS = 15000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Launch sequence: the app loads behind the splash while the updater makes its
+ * first check. No update (or dev build) → the app takes over after a beat. An
+ * update that finishes downloading while the splash is still up installs
+ * itself; one that is still going after the wait budget gives the screen back
+ * and keeps reporting in the sidebar.
+ */
+async function boot(win: BrowserWindowType, ready: Promise<void>, splash: Splash): Promise<void> {
+  let phase = initialBootPhase();
+  let next = '';
+  let shown = false;
+  const showApp = () => {
+    if (shown) return;
+    shown = true;
+    if (!win.isDestroyed()) {
+      win.show();
+      win.focus();
+    }
+    splash.close();
+  };
+  const off = observeUpdater((info) => {
+    if (info.type === 'checking') {
+      splash.set({ state: 'checking' });
+    } else if (info.type === 'available') {
+      phase = 'downloading';
+      next = info.next;
+      splash.set({ state: 'downloading', percent: 0, detail: `v${info.next}` });
+    } else if (info.type === 'downloading') {
+      phase = 'downloading';
+      splash.set({ state: 'downloading', percent: info.percent, detail: next ? `v${next}` : undefined });
+    } else if (info.type === 'ready') {
+      phase = 'installing';
+      splash.set({ state: 'installing' });
+      // let the "Restarting to update…" line land before the window goes away
+      setTimeout(() => installUpdate(), 650);
+      // if the installer cannot take over (quitAndInstall throws, the app stays
+      // up), the splash must not become a dead end
+      setTimeout(showApp, 8000);
+    } else if (info.type === 'idle') {
+      phase = 'none';
+    } else if (info.type === 'error') {
+      phase = 'none';
+      splash.set({ state: 'error' });
+    }
+  });
+  if (phase === 'pending') splash.set({ state: 'checking' });
+
+  const waitFor = async (done: () => boolean, budget: number) => {
+    const until = Date.now() + budget;
+    while (!done() && Date.now() < until) await sleep(100);
+  };
+
+  try {
+    // even a renderer that never signals ready must not trap the splash
+    await Promise.all([Promise.race([ready, sleep(12000)]), sleep(SPLASH_MIN_MS)]);
+    await waitFor(() => phase !== 'pending', UPDATE_WAIT_MS);
+    if (phase === 'downloading') await waitFor(() => phase === 'installing', DOWNLOAD_WAIT_MS);
+  } catch {
+    /* never let a boot failure keep the window hidden */
+  } finally {
+    off();
+  }
+
+  if (phase === 'installing') return;
+  showApp();
 }
 
 /**
@@ -126,7 +206,6 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   initAuth();
   registerIpc();
-  initUpdater();
 
   protocol.handle('wavy-stream', async (req) => {
     const videoId = new URL(req.url).pathname.replace(/^\//, '');
@@ -266,10 +345,22 @@ app.whenReady().then(() => {
     return null;
   }
 
-  createWindow();
+  const { win, ready } = createWindow();
+  const splash = createSplash(app.getVersion());
+  // the observer must exist before the update check starts, or a fast "no
+  // update" answer would never reach the splash
+  void boot(win, ready, splash).catch((err) => {
+    console.error('[wavy] splash hand-off failed:', err);
+    if (!win.isDestroyed()) win.show();
+    splash.close();
+  });
+  initUpdater();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      const reopened = createWindow();
+      void reopened.ready.then(() => reopened.win.show());
+    }
   });
 });
 

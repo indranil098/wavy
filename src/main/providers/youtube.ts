@@ -14,7 +14,7 @@ let yt: Innertube | null = null;
 let ytAuthed: Innertube | null = null;
 let authedWith: string | null = null;
 
-async function getClient(): Promise<Innertube> {
+export async function getClient(): Promise<Innertube> {
   // signed-in client (account home feed, history, playlists) — rebuilt if cookies change
   const cookie = storedCookie();
   if (cookie) {

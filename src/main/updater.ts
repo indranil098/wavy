@@ -74,11 +74,37 @@ function current() {
   return app.getVersion();
 }
 
+type UpdaterListener = (info: UpdaterEvent) => void;
+const listeners = new Set<UpdaterListener>();
+
+/**
+ * Watch update events from the main process (the splash uses this to show the
+ * first check without waiting for the renderer to boot). Returns an unsubscribe.
+ */
+export function observeUpdater(fn: UpdaterListener): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** Whether this build can actually take an update (packaged + feed present). */
+export function updaterAvailable(): boolean {
+  return app.isPackaged && existsSync(feedPath()) && !!load();
+}
+
 function broadcast(info: UpdaterEvent) {
   console.log('[wavy] updater:', info.type, info.type === 'error' ? info.message : '');
   // a download writes ~1 line/second; log it in coarse steps instead of
   // flooding the trail with a hundred near-identical rows
   if (info.type !== 'downloading') fileLog(`${info.type} ${JSON.stringify(info)}`);
+  for (const fn of listeners) {
+    try {
+      fn(info);
+    } catch {
+      /* a listener must never break the updater */
+    }
+  }
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('wavy:updater', info);
   }

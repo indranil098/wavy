@@ -902,3 +902,30 @@
   }
   .np-play, .np-like, .np-icon-btn { transition: none; }
 }
+
+/* --------------------------------------------------------- press feedback
+   Transport buttons sink a couple of percent under the finger. Kept here (not
+   app.css) because player.css loads last and owns these selectors. */
+
+.np-icon-btn,
+.np-menu-btn,
+.np-vol-btn,
+.np-chrome-btn {
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease,
+    transform calc(0.16s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.np-icon-btn:active:not(:disabled),
+.np-menu-btn:active,
+.np-vol-btn:active,
+.np-chrome-btn:active {
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-icon-btn:active:not(:disabled),
+  .np-menu-btn:active,
+  .np-vol-btn:active,
+  .np-chrome-btn:active { transform: none; }
+}
+

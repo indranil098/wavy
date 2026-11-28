@@ -40,33 +40,42 @@ function cacheGet(key: string): LyricLine[] | null | undefined {
  * Auto = hunt for the finest timing first:
  *   1. syllable/letter-timed sources (Binimum, LRC.red)
  *   2. word-timed sources (Unison, KuGou, Paxsenix, BetterLyrics)
- *   3. line-timed sources (SimpMusic, LRCLIB)
+ *   3. line-timed sources (YouTube Music, SimpMusic, LRCLIB)
  * A "word" source that only returned line timing is kept as a fallback
  * candidate — the chain keeps hunting for real word timing before using it.
+ * Untimed text is only used when nothing carried a timestamp, so a plain shelf
+ * answer never beats a later source that does have timing.
  */
 async function autoFetch(q: LyricsQuery): Promise<{ lines: LyricLine[] | null; from: string }> {
   let lineFallback: { lines: LyricLine[]; from: string } | null = null;
+  let plainFallback: { lines: LyricLine[]; from: string } | null = null;
 
   const finer = AUTO_ORDER.filter((s) => s.tier !== 'line');
   for (const s of finer) {
     const lines = await s.fetch(q).catch(() => null);
     if (!lines?.length) continue;
     if (lines.some((l) => l.words?.length)) return { lines, from: s.id };
-    lineFallback ??= { lines, from: s.id };
+    if (lines.some((l) => l.time >= 0)) lineFallback ??= { lines, from: s.id };
+    else plainFallback ??= { lines, from: s.id };
   }
 
   for (const s of AUTO_ORDER.filter((x) => x.tier === 'line')) {
     const lines = await s.fetch(q).catch(() => null);
-    if (lines?.length) return { lines, from: s.id };
+    if (!lines?.length) continue;
+    if (lines.some((l) => l.time < 0)) {
+      plainFallback ??= { lines, from: s.id };
+      continue;
+    }
+    return { lines, from: s.id };
   }
 
-  return lineFallback ?? { lines: null, from: '' };
+  return lineFallback ?? plainFallback ?? { lines: null, from: '' };
 }
 
 /**
  * Fetch lyrics for a track.
  * provider: 'auto' (chain every source in order, word-level first) or a source id
- * like 'kugou' | 'unison' | 'binimum' | 'lrcred' | 'simpmusic' | 'paxsenix' | 'betterlyrics' | 'lrclib'.
+ * like 'kugou' | 'unison' | 'binimum' | 'lrcred' | 'simpmusic' | 'paxsenix' | 'betterlyrics' | 'lrclib' | 'youtube'.
  */
 export async function getLyrics(
   input: {

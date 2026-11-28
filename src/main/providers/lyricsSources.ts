@@ -9,6 +9,7 @@ import {
   type LyricsQuery,
   type LyricsSource
 } from './lyricsUtil';
+import { fetchYouTubeMusicLyrics } from './youtubeLyrics';
 
 /* ------------------------------------------------------------------ unison */
 
@@ -451,6 +452,22 @@ const lrclib: LyricsSource = {
   }
 };
 
+/* ----------------------------------------------------------- youtube music */
+
+/**
+ * YouTube Music's own lyrics, keyed by the exact videoId — no artist/title
+ * matching, so it can never serve an unrelated song. Timed cues where the
+ * catalogue has them; plain shelf text otherwise (marked unsynced downstream).
+ */
+const youtubeMusic: LyricsSource = {
+  id: 'youtube',
+  name: 'YouTube Music',
+  wordLevel: false,
+  tier: 'line',
+  note: 'official YouTube Music lyrics; line timing when the track has it',
+  fetch: (q) => fetchYouTubeMusicLyrics(q.videoId)
+};
+
 /* ---------------------------------------------------------------- registry */
 
 /** Registry order within a tier. */
@@ -461,6 +478,7 @@ export const LYRICS_SOURCES: LyricsSource[] = [
   kugou,
   paxsenix,
   betterlyrics,
+  youtubeMusic,
   simpmusic,
   lrclib
 ];

@@ -277,24 +277,8 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .collection-index { width: 28px; text-align: right; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-faint); flex-shrink: 0; }
 .collection-row.current .collection-index { color: var(--accent); }
 .track-title.accent { color: var(--accent); }
-.collection-art.is-circle { border-radius: 50%; }
-.collection-head.is-artist { position: relative; align-items: flex-end; gap: 30px; min-height: 300px; margin: 10px 0 32px; padding: 32px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.075); border-radius: 24px; background: var(--bg-raise); }
-.artist-hero-bg { position: absolute; inset: -4%; z-index: 0; background-position: center 34%; background-size: cover; filter: blur(2px) saturate(1.16) brightness(0.78); transform: scale(1.04); pointer-events: none; }
-.artist-hero-shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(11, 11, 15, 0.96) 0%, rgba(11, 11, 15, 0.82) 36%, rgba(11, 11, 15, 0.52) 66%, rgba(11, 11, 15, 0.2) 100%), linear-gradient(0deg, rgba(11, 11, 15, 0.72), transparent 68%); pointer-events: none; }
-.collection-head.is-artist > .collection-art, .collection-head.is-artist > .collection-meta { position: relative; z-index: 2; }
-.collection-head.is-artist .collection-art { width: 190px; height: 190px; object-position: center 30%; border: 1px solid rgba(255, 255, 255, 0.18); box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5); }
-.collection-head.is-artist .collection-meta { flex: 1 1 auto; min-width: 0px; max-width: 860px; }
-.collection-head.is-artist .collection-eyebrow { color: rgba(255, 255, 255, 0.56); }
-.collection-head.is-artist .collection-title { margin: 8px 0 10px; font-size: clamp(38px, 5vw, 62px); line-height: 0.98; letter-spacing: -0.04em; }
-.collection-head.is-artist .collection-sub { max-width: 66ch; color: rgba(255, 255, 255, 0.68); font-size: 14px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.collection-head.is-artist .collection-stats { color: rgba(255, 255, 255, 0.48); }
-.collection-head.is-artist .collection-actions { margin-top: 22px; }
 .collection-songs .section-title { margin-top: 26px; }
 .collection-songs .results { margin-top: 4px; }
-@media (max-width: 720px) {
-  .collection-head.is-artist { align-items: flex-start; flex-direction: column; gap: 18px; min-height: 0; padding: 24px; border-radius: 20px; }
-  .collection-head.is-artist .collection-art { width: 150px; height: 150px; }
-}
 .track-sub { display: flex; align-items: baseline; gap: 6px; min-width: 0px; color: var(--text-dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
 .row-link { padding: 0px; border: 0px; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; transition: color calc(0.15s / var(--speed)); }
 .row-link:hover, .row-link:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
@@ -702,4 +686,519 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .playlist-picker-done { font-size: 11.5px; color: var(--accent-strong); flex: 0 0 auto; }
 
 .playlist-picker-empty { padding: 28px 16px; text-align: center; color: var(--text-faint); font-size: 12.5px; }
+
+
+/* ======================================================== motion layer
+   Small, purposeful feedback only: every transition either confirms a press,
+   shows where a row leads, or carries a page in. Durations ride --speed so the
+   Settings slider still governs the whole app, and each one animates transform
+   or opacity only — no layout, no repaint storms. */
+
+@keyframes wavy-page-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.view > .page {
+  animation: wavy-page-in calc(0.48s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* nav: the icon leans toward the page it opens */
+.side-item > svg {
+  transition: transform calc(0.3s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.side-item:hover > svg { transform: translateX(1.5px); }
+.side-item:active > svg { transform: scale(0.88); }
+.side-item:active > span:last-child { transform: translateX(1px); }
+.side-item > span:last-child { transition: transform calc(0.2s / var(--speed)) ease; }
+
+.logo-mark {
+  transition: transform calc(0.5s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.side-logo:hover .logo-mark { transform: rotate(-3deg) scale(1.04); }
+
+.win-btn {
+  transition: background calc(0.15s / var(--speed)), color calc(0.15s / var(--speed)), transform calc(0.15s / var(--speed));
+}
+.win-btn:active { transform: scale(0.86); }
+
+.ghost-btn {
+  transition: background calc(0.15s / var(--speed)), transform calc(0.15s / var(--speed));
+}
+.ghost-btn:active:not(:disabled) { transform: scale(0.96); }
+
+.side-shortcuts,
+.side-update-btn {
+  transition: background calc(0.16s / var(--speed)), color calc(0.16s / var(--speed)), transform calc(0.16s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.side-shortcuts:active,
+.side-update-btn:active { transform: scale(0.97); }
+.side-shortcuts kbd { transition: transform calc(0.2s / var(--speed)); }
+.side-shortcuts:hover kbd { transform: translateY(-1px); }
+
+/* rows drift a hair toward the pointer, then settle */
+.track-row {
+  position: relative;
+  transition: background calc(0.15s / var(--speed)), transform calc(0.18s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.track-row:hover { transform: translateX(2px); }
+.track-row:active { transform: translateX(2px) scale(0.997); }
+
+.feed-art {
+  transition: transform calc(0.4s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.feed-card:active .feed-art { transform: scale(0.972); }
+
+.chip { animation: chip-in calc(0.35s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes chip-in {
+  from { opacity: 0; transform: scale(0.9); }
+}
+
+/* the download row breathes while bytes arrive */
+.side-update-fill { position: relative; overflow: hidden; }
+.side-update-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: translateX(-100%);
+  animation: update-sheen calc(1.5s / var(--speed)) ease-in-out infinite;
+}
+@keyframes update-sheen { to { transform: translateX(100%); } }
+
+/* ============================================================ hero pages
+   Artist and album pages share one stage: art-derived wash bleeding to the
+   window edge, a centred portrait and a small set of round controls. The rest
+   of the page is flat, so colour always comes from the record. */
+
+.hero-page {
+  position: relative;
+  max-width: none;
+  padding: 0 0 130px;
+}
+
+.hero-band {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(760px, 92vh);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.hero-band-art {
+  position: absolute;
+  inset: -10% -6%;
+  background-size: cover;
+  background-position: center 32%;
+  filter: blur(72px) saturate(1.45) brightness(0.58);
+  transform: scale(1.14);
+  opacity: 0.95;
+  animation: wash-drift calc(30s / var(--speed)) ease-in-out infinite alternate;
+}
+@keyframes wash-drift {
+  from { transform: scale(1.14) translate3d(0, 0, 0); }
+  to { transform: scale(1.2) translate3d(-1.4%, -1%, 0); }
+}
+
+.hero-band-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(19, 19, 24, 0.52) 0%, rgba(19, 19, 24, 0.3) 32%, rgba(19, 19, 24, 0.62) 70%, var(--bg) 96%),
+    radial-gradient(90% 70% at 50% 6%, rgba(var(--accent-rgb), 0.16), transparent 62%);
+}
+
+.hero-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 22px 44px 0;
+}
+
+.hero-inner.is-narrow { max-width: 1100px; }
+
+.back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(19, 19, 24, 0.4);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  backdrop-filter: blur(14px);
+  transition: background calc(0.18s / var(--speed)), color calc(0.18s / var(--speed)), transform calc(0.22s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.back-pill svg {
+  transform: rotate(90deg);
+  transition: transform calc(0.22s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.back-pill:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); transform: translateX(-2px); }
+.back-pill:active { transform: translateX(-2px) scale(0.96); }
+
+.hero-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(26px, 5vh, 54px) 0 0;
+}
+.hero-head.is-album { padding-top: clamp(30px, 6vh, 62px); }
+
+.hero-avatar-wrap { position: relative; }
+.hero-avatar-wrap::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+
+.hero-avatar {
+  width: clamp(140px, 15vw, 184px);
+  height: clamp(140px, 15vw, 184px);
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
+  background: var(--surface);
+}
+
+.hero-cover {
+  width: clamp(190px, 22vw, 248px);
+  height: clamp(190px, 22vw, 248px);
+  border-radius: 24px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  background: var(--surface);
+}
+
+.hero-title {
+  margin-top: 20px;
+  font-family: var(--font-display);
+  font-size: clamp(38px, 5.6vw, 68px);
+  font-weight: 650;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.hero-title.is-album {
+  margin-top: 16px;
+  font-size: clamp(30px, 4.2vw, 52px);
+}
+
+.hero-eyebrow {
+  margin-top: 18px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.hero-meta {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.56);
+  letter-spacing: 0.01em;
+}
+
+.hero-artist-link {
+  padding: 0;
+  font: inherit;
+  color: rgba(255, 255, 255, 0.82);
+  border-radius: 4px;
+  transition: color calc(0.15s / var(--speed));
+}
+.hero-artist-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.hero-dot { margin: 0 3px; color: rgba(255, 255, 255, 0.36); }
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.hero-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 26px 0 22px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+  transition: background calc(0.18s / var(--speed)), color calc(0.18s / var(--speed));
+}
+.hero-play:hover { background: #fff; }
+.hero-play:disabled { opacity: 0.45; cursor: default; }
+
+.hero-round {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(16px);
+  transition: background calc(0.18s / var(--speed)), color calc(0.18s / var(--speed));
+}
+.hero-round:hover { background: rgba(255, 255, 255, 0.11); color: var(--text); }
+.hero-round:disabled { opacity: 0.4; cursor: default; }
+
+.hero-bio {
+  margin-top: 20px;
+  max-width: 62ch;
+  font-size: 13px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.55);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: pretty;
+}
+
+/* ---- artist body: latest release beside the two-column top songs ------ */
+
+.artist-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(28px, 4vw, 64px);
+  margin-top: clamp(34px, 6vh, 54px);
+}
+
+.artist-latest, .artist-top { min-width: 0; }
+
+.hero-section-title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.hero-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hero-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  transition: color calc(0.15s / var(--speed));
+}
+.hero-link svg { transition: transform calc(0.2s / var(--speed)); }
+.hero-link:hover { color: var(--text); }
+.hero-link:hover svg { transform: translateY(2px); }
+
+.latest-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px;
+  text-align: left;
+  border-radius: 18px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.035);
+  transition: background calc(0.18s / var(--speed)), border-color calc(0.18s / var(--speed));
+}
+.latest-card:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); }
+
+.latest-art {
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+
+.latest-copy { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.latest-kind {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.latest-title {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.latest-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.latest-arrow {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  transition: transform calc(0.2s / var(--speed)), color calc(0.2s / var(--speed));
+}
+.latest-card:hover .latest-arrow { transform: translateX(3px); color: var(--text); }
+
+.top-songs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 20px;
+  margin-top: 10px;
+}
+
+.top-song {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  text-align: left;
+  min-width: 0;
+  transition: background calc(0.15s / var(--speed));
+  animation: row-in calc(0.35s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--row) * 22ms / var(--speed));
+}
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.top-song:hover { background: rgba(255, 255, 255, 0.055); }
+.top-song:active { background: rgba(255, 255, 255, 0.075); }
+
+.top-song-rank {
+  width: 14px;
+  flex: 0 0 auto;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.top-song.is-current .top-song-rank { color: var(--accent); }
+
+.top-song-art {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface);
+  transition: transform calc(0.3s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.top-song:hover .top-song-art { transform: scale(1.06); }
+
+.top-song-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.top-song-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-song-artist {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-song-duration {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.top-song-play {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity calc(0.18s / var(--speed)), transform calc(0.18s / var(--speed));
+}
+.top-song:hover .top-song-play { opacity: 1; transform: none; }
+
+.hero-empty { margin-top: 12px; font-size: 12.5px; color: var(--text-dim); }
+
+.hero-songs { margin-top: 56px; }
+.hero-songs .section-title { margin-top: 0; }
+.hero-shelves .feed-section:first-child .section-title { margin-top: 34px; }
+
+/* ---- small screens -------------------------------------------------- */
+
+@media (max-width: 1000px) {
+  .artist-grid { grid-template-columns: 1fr; gap: 34px; }
+}
+
+@media (max-width: 760px) {
+  .hero-inner { padding: 16px 24px 0; }
+  .hero-title { font-size: clamp(32px, 9vw, 48px); }
+  .top-songs { grid-template-columns: 1fr; }
+  .hero-bio { -webkit-line-clamp: 4; }
+  .hero-band { height: 560px; }
+  .hero-play { height: 44px; padding: 0 22px 0 18px; }
+  .hero-round { width: 44px; height: 44px; }
+}
+
+/* ---- reduced motion -------------------------------------------------
+   MotionConfig already drops the springs; the CSS bits opt out here. */
+
+@media (prefers-reduced-motion: reduce) {
+  .view > .page,
+  .top-song,
+  .chip { animation: none; }
+  .track-row:hover { transform: none; }
+  .top-song:hover .top-song-art { transform: none; }
+  .side-update-fill::after { animation: none; }
+  .hero-band-art { animation: none; }
+}
+
+/* ---- blur setting: a sharp wash instead of a blurred one ------------ */
+
+.no-blur .hero-band-art { filter: none; opacity: 0.32; transform: none; animation: none; }
+.no-blur .hero-band-scrim {
+  background: linear-gradient(180deg, rgba(19, 19, 24, 0.6) 0%, rgba(19, 19, 24, 0.82) 55%, var(--bg) 92%);
+}
+.no-blur .back-pill,
+.no-blur .hero-round { backdrop-filter: none; background: rgba(26, 26, 34, 0.92); }
 
