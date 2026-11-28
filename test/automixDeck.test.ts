@@ -149,4 +149,28 @@ describe('scheduled deck', () => {
     expect(el.playbackRate).toBe(1);
     expect(deck.hasPending).toBe(false);
   });
+
+  it('releases the old timeline so a reused deck starts the next track at zero', () => {
+    // A deck is reused every other transition. The first track's transport
+    // mirrored its end; if that timeline survives release, the next playAt()
+    // is scheduled in the future while the servo keeps reading the old end and
+    // seeks the freshly-loaded incoming track straight to its duration.
+    deck.playAt(0, 0, 1);
+    deck.engage();
+    deck.service();
+    now = 300;
+    el.currentTime = 300;
+    deck.pauseAt(300);
+    deck.service();
+    deck.release();
+    expect(deck.timeline.isEmpty).toBe(true);
+
+    // the deck is loaded with a new track and scheduled as the incoming one
+    now = 500;
+    el.currentTime = 0;
+    deck.playAt(510, 0, 1);
+    deck.engage();
+    deck.service();
+    expect(el.currentTime).toBe(0);
+  });
 });

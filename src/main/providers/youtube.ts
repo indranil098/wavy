@@ -4,6 +4,7 @@ import { widestThumb, upscaleThumb, type ThumbLike } from '../../shared/thumbs';
 import { pickKind, textOf, type FeedItem, type FeedSection, type MoodItem } from '../../shared/feed';
 import { mintContentPot } from './poToken';
 import { storedCookie } from './auth';
+import { likeRequest } from '../../shared/like';
 import { logError, mainLog } from '../log';
 
 // youtube.js (v18) requires a JS evaluator for deciphering stream URLs.
@@ -1082,12 +1083,17 @@ export async function setRemoteLike(videoId: string, liked: boolean): Promise<bo
   if (!videoId) return false;
   const client = await getClient();
   if (!client.session.logged_in) return false;
+  const { endpoint, body } = likeRequest(videoId, liked);
   try {
-    if (liked) await client.interact.like(videoId);
-    else await client.interact.removeRating(videoId);
+    // Do not use client.interact.like(): youtubei.js v18 sends a bare string
+    // target, and YouTube now answers 400 INVALID_ARGUMENT for it. The endpoint
+    // accepts { target: { videoId } } (verified against the live account API).
+    await client.actions.execute(endpoint, body);
     return true;
   } catch (err) {
-    console.warn('[wavy] like write failed:', String(err).slice(0, 160));
+    const detail = String(err).slice(0, 240);
+    console.warn('[wavy] like write failed:', detail);
+    mainLog('account', `like write failed ${videoId} liked=${liked}: ${detail}`);
     return false;
   }
 }

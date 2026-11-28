@@ -6,6 +6,28 @@
 
 import type { Track } from './types';
 
+/**
+ * Turn the IPC rejection into something a listener can act on. Electron wraps
+ * main-process errors as "Error invoking remote method '…': Error: …"; that
+ * prefix is noise, while the tail is the useful part (offline, timeout, HTTP).
+ */
+export function feedErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  let detail = raw;
+  for (let i = 0; i < 3; i++) {
+    detail = detail.replace(/^Error invoking remote method '[^']+':\s*/i, '').replace(/^Error:\s*/i, '');
+  }
+  detail = detail.replace(/\s+/g, ' ').trim();
+  if (!detail) return 'The home feed failed to load. Check your connection and try again.';
+  if (/timeout|timed out/i.test(detail)) {
+    return 'The home feed timed out. Check your connection and try again.';
+  }
+  if (/ENOTFOUND|ECONN|ETIMEDOUT|ERR_INTERNET|ERR_NETWORK|ERR_CONNECTION|fetch failed|network|offline/i.test(detail)) {
+    return "Couldn't reach YouTube. Check your internet connection and try again.";
+  }
+  return `The home feed failed to load: ${detail.slice(0, 160)}`;
+}
+
 export type FeedKind = 'song' | 'album' | 'playlist' | 'artist';
 
 export interface FeedItem {

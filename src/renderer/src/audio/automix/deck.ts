@@ -107,6 +107,13 @@ export class ScheduledDeck {
   release(): void {
     this.engaged = false;
     this.pending = [];
+    // The mirror belongs to the track that just finished. Keeping it would
+    // make the next engagement read the old end while the new playAt() point
+    // is still in the future, and the servo would seek the freshly-loaded
+    // incoming track straight to its duration. Decks are reused every other
+    // transition, so a stale timeline breaks every second crossfade.
+    this.timeline.clear();
+    this.errors = [];
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;

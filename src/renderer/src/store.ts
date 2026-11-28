@@ -8,7 +8,14 @@ import {
   reorderUpNext as reorderUpNextInQueue,
   type QueueTrack
 } from './queue/userQueue';
-import { pickMoods, type FeedItem, type FeedSection, type FeedKind, type MoodItem } from '../../shared/feed';
+import {
+  feedErrorMessage,
+  pickMoods,
+  type FeedItem,
+  type FeedSection,
+  type FeedKind,
+  type MoodItem
+} from '../../shared/feed';
 import { buildDailyFallback, trackToFeedItem } from '../../shared/daily';
 import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
@@ -288,7 +295,7 @@ async function fetchHomeFeed(refresh = false): Promise<void> {
     useStore.setState((s) => ({
       homeState: 'ready',
       feedHasMore: false,
-      error: s.homeFeed.length ? undefined : 'The home feed failed to load'
+      error: s.homeFeed.length ? undefined : feedErrorMessage(err)
     }));
   }
 }
@@ -1164,35 +1171,40 @@ export const useStore = create<PlayerStore>((set, get) => ({
 
   toggleLikeTrack: (track) => {
     const wasLiked = !!get().likes[track.videoId];
+    const nextLiked = !wasLiked;
     // optimistic first: the heart must never lag behind the click, and liking
     // is a network write now, so waiting for YouTube would feel broken
     set((s) => {
-      const likes = { ...s.likes, [track.videoId]: !wasLiked };
+      const likes = { ...s.likes, [track.videoId]: nextLiked };
       const likedTracks = wasLiked
         ? s.likedTracks.filter((t) => t.videoId !== track.videoId)
         : [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)];
       queueMicrotask(() => persistLibrary());
       return { likes, likedTracks };
     });
+    // the write did not land — put the UI back rather than showing a like the
+    // account does not have. If the user already toggled again, leave the newer
+    // state alone; only this request's optimistic value is ours to undo.
+    const rollback = (message: string) => {
+      set((s) => {
+        if (!!s.likes[track.videoId] !== nextLiked) return s;
+        const likes = { ...s.likes, [track.videoId]: wasLiked };
+        const likedTracks = wasLiked
+          ? [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)]
+          : s.likedTracks.filter((t) => t.videoId !== track.videoId);
+        queueMicrotask(() => persistLibrary());
+        return { likes, likedTracks, error: message };
+      });
+    };
     // signed out: the local write above is the whole story
     if (!get().auth.authed) return;
     void window.wavy
-      .accountLike(track.videoId, !wasLiked)
+      .accountLike(track.videoId, nextLiked)
       .then((ok) => {
-        if (ok) return;
-        // the write did not land — put the UI back the way it was rather than
-        // showing a like the account does not have
-        set((s) => {
-          const likes = { ...s.likes, [track.videoId]: wasLiked };
-          const likedTracks = wasLiked
-            ? [track, ...s.likedTracks.filter((t) => t.videoId !== track.videoId)]
-            : s.likedTracks.filter((t) => t.videoId !== track.videoId);
-          queueMicrotask(() => persistLibrary());
-          return { likes, likedTracks, error: 'Could not save that like to your account.' };
-        });
+        if (!ok) rollback('Could not save that like to your account. Try again.');
       })
       .catch(() => {
-        /* the IPC itself failed; the rollback above is the important part */
+        rollback('Could not reach YouTube to save that like. Check your connection and try again.');
       });
   },
 

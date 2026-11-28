@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daySeed, dedupeSections, pickKind, pickMoods, seededShuffle, textOf } from '../src/shared/feed';
+import { daySeed, dedupeSections, feedErrorMessage, pickKind, pickMoods, seededShuffle, textOf } from '../src/shared/feed';
 import type { FeedSection } from '../src/shared/feed';
 
 describe('textOf', () => {
@@ -117,5 +117,25 @@ describe('pickMoods', () => {
     expect(out).toHaveLength(6);
     expect(out.map((m) => m.title)).toEqual(['Chill', 'Romance', 'Party', 'Known 0', 'Known 1', 'Known 2']);
     expect(pickMoods(all, 2).map((m) => m.title)).toEqual(['Chill', 'Romance']);
+  });
+});
+
+describe('feedErrorMessage', () => {
+  it('strips Electron IPC wrappers and explains a network failure', () => {
+    const err = new Error(
+      "Error invoking remote method 'wavy:homefeed': Error: net::ERR_INTERNET_DISCONNECTED"
+    );
+    expect(feedErrorMessage(err)).toBe(
+      "Couldn't reach YouTube. Check your internet connection and try again."
+    );
+  });
+
+  it('names a timeout as a timeout', () => {
+    expect(feedErrorMessage(new Error('feed timeout'))).toMatch(/timed out/);
+  });
+
+  it('keeps an actionable server reason and drops generic noise', () => {
+    expect(feedErrorMessage(new Error('HTTP 500'))).toBe('The home feed failed to load: HTTP 500');
+    expect(feedErrorMessage(null)).toMatch(/failed to load/);
   });
 });

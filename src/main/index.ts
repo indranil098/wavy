@@ -91,6 +91,10 @@ function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
     }
   });
 
+  // Open full-window by default. Maximizing while hidden works and avoids a
+  // visible resize between the splash hand-off and the first frame.
+  win.maximize();
+
   // The splash owns the hand-off: the app stays hidden until it has painted
   // behind the loader card, so opening Wavy never flashes an empty frame.
   const ready = new Promise<void>((resolve) => win.once('ready-to-show', () => resolve()));
