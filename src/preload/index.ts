@@ -56,7 +56,15 @@ contextBridge.exposeInMainWorld('wavy', {
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),
-  onQuality: (cb: (info: { videoId: string; quality: QualityInfo; rerouted?: boolean }) => void) => {
+  onQuality: (
+    cb: (info: {
+      videoId: string;
+      quality?: QualityInfo;
+      rerouted?: boolean;
+      upgraded?: boolean;
+      upgrading?: 'monochrome' | 'jiosaavn';
+    }) => void
+  ) => {
     ipcRenderer.on('wavy:quality', (_e, info) => cb(info));
   },
   window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action),
@@ -70,6 +78,8 @@ contextBridge.exposeInMainWorld('wavy', {
   },
   /** tell the taskbar buttons whether to draw play or pause */
   reportMediaState: (playing: boolean) => ipcRenderer.send('wavy:media-state', playing),
+  /** the name Windows shows for the window: the song that is playing */
+  setNowPlaying: (info: { title: string; author?: string } | null) => ipcRenderer.send('wavy:now-playing', info),
   appVersion: () => ipcRenderer.invoke('wavy:app:version'),
   updaterCheck: () => ipcRenderer.invoke('wavy:updater:check') as Promise<unknown>,
   updaterInstall: () => ipcRenderer.send('wavy:updater:install'),

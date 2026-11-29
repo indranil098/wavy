@@ -16,7 +16,7 @@ import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylis
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
 import { logError, mainLog } from './log';
-import { setMediaToolbarState } from './taskbar';
+import { setMediaToolbarState, setNowPlaying } from './taskbar';
 import type { Track } from '../shared/types';
 import type { FeedItem, FeedSection, MoodItem } from '../shared/feed';
 
@@ -421,6 +421,12 @@ export function registerIpc() {
   // show the right glyph in the middle of the row
   ipcMain.on('wavy:media-state', (_e, playing: boolean) => {
     setMediaToolbarState(!!playing);
+  });
+
+  // what is playing, in short — the name the taskbar preview and Alt-Tab show
+  // for the window instead of a second "Wavy"
+  ipcMain.on('wavy:now-playing', (_e, info: { title?: string; author?: string } | null) => {
+    setNowPlaying(info);
   });
 
   // updater actions from the sidebar / settings

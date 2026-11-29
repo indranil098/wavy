@@ -540,12 +540,14 @@ function SeekBar({
   duration,
   loading,
   qualityLabel,
+  upgrading,
   onSeek
 }: {
   time: number;
   duration: number;
   loading: boolean;
   qualityLabel: string;
+  upgrading?: boolean;
   onSeek: (seconds: number) => void;
 }) {
   return (
@@ -553,7 +555,9 @@ function SeekBar({
       <SliderCore time={time} duration={duration} onSeek={onSeek} />
       <div className="np-seek-times flex items-center gap-3">
         <span className="np-time">{fmtTime(time)}</span>
-        <span className="np-quality">{loading ? 'Buffering' : qualityLabel}</span>
+        <span className={`np-quality${upgrading && !loading ? ' is-upgrading' : ''}`}>
+          {loading ? 'Buffering' : qualityLabel}
+        </span>
         <span className="np-time">-{fmtTime(Math.max(0, duration - time))}</span>
       </div>
     </div>
@@ -618,6 +622,7 @@ export function Player() {
   const time = useStore((s) => s.time);
   const duration = useStore((s) => s.duration);
   const quality = useStore((s) => s.quality);
+  const qualityUpgrading = useStore((s) => s.qualityUpgrading);
   const volume = useStore((s) => s.volume);
   const shuffle = useStore((s) => s.shuffle);
   const repeat = useStore((s) => s.repeat);
@@ -784,6 +789,14 @@ export function Player() {
     window.wavy.reportMediaState?.(playing);
   }, [playing]);
 
+  // Name the window after what is playing. Windows shows this in the taskbar
+  // preview header, in Alt-Tab and in the hover tooltip — the one place a
+  // player should say which song it is, and the only place it can without the
+  // caption being cut off mid-word by the shell.
+  useEffect(() => {
+    window.wavy.setNowPlaying?.(track ? { title: track.title, author: track.author } : null);
+  }, [track?.videoId, track?.title, track?.author]);
+
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (!Number.isFinite(duration) || duration <= 0) return;
@@ -808,9 +821,11 @@ export function Player() {
     openTrackMenu(track, anchorFromEvent(e), { nowPlaying: true });
   };
 
-  const qualityLabel = !quality
-    ? ''
-    : quality.kind === 'lossless'
+  const qualityLabel = qualityUpgrading
+    ? 'Upgrading…'
+    : !quality
+      ? ''
+      : quality.kind === 'lossless'
       ? 'FLAC · lossless'
       : `${quality.codec} · ${quality.bitrate ? `${quality.bitrate} kbps` : `${(quality.sampleRate / 1000).toFixed(1)} kHz`}`;
 
@@ -935,11 +950,23 @@ export function Player() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.8, ease: 'easeInOut' }}
             >
-              <SmartArt track={track} className="np-bg-art" />
+              {/* Two offset copies of the same blur, drifting against each
+                  other. One copy alone is a still photo; the pair keeps
+                  folding the record's colours into new shapes. */}
+              <div className="np-bg-flow np-bg-flow-a">
+                <SmartArt track={track} className="np-bg-art" />
+              </div>
+              <div className="np-bg-flow np-bg-flow-b">
+                <SmartArt track={track} className="np-bg-art np-bg-art-b" />
+              </div>
             </motion.div>
           </AnimatePresence>
+          <div className="np-bg-sheen" />
           <div className="np-bg-tint" />
           <div className="np-bg-veil" />
+          {/* last word on the darkest pixels: a very dark cover must never drop
+              the room to black, and additive light lifts only what is near black */}
+          <div className="np-bg-lift" />
           <div className="np-noise" />
         </div>
 
@@ -1065,6 +1092,7 @@ export function Player() {
                   duration={dur}
                   loading={loading}
                   qualityLabel={qualityLabel}
+                  upgrading={qualityUpgrading}
                   onSeek={seek}
                 />
 

@@ -14,6 +14,8 @@ import { getMime, setMime, invalidateMime } from './mimeCache';
 import type { QualityInfo } from '../shared/types';
 
 const STREAM_TTL = 5 * 60 * 60 * 1000;
+/** No upstream byte this long means the URL is dead, not slow. */
+const UPSTREAM_TIMEOUT = 12_000;
 
 type CachedStream = {
   url: string;
@@ -229,12 +231,6 @@ app.whenReady().then(() => {
     const range = req.headers.get('range');
     if (range) headers.Range = range;
 
-    let res = await net.fetch(stream.url, { headers });
-    console.log(`[wavy-stream] ${videoId} upstream=${res.status} ct=${res.headers.get('content-type')} host=${new URL(stream.url).host} range=${range ?? '-'}`);
-
-    // Any upstream failure is a dead source: never hand its error body to the
-    // media pipeline (a 429 JSON page was being served as audio). Invalidate and
-    // cascade once, then give up with a real error status.
     // Also: `createMediaElementSource` needs CORS headers on the response or
     // the Web Audio graph captures the element and outputs silence.
     const cors = {
@@ -242,9 +238,37 @@ app.whenReady().then(() => {
       'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
       'Access-Control-Allow-Headers': 'Range, Content-Type'
     };
-    if (res.status >= 400) {
-      console.log(`[wavy-stream] ${res.status} from ${stream.source ?? 'youtube'} → rerouting`, videoId);
-      const fresh = await rerouteOnFailure(videoId, stream.source);
+
+    // A cached URL that has quietly died can leave the socket hanging open
+    // instead of answering 403. Without a deadline the media element sits on
+    // 0:00 forever with no error to react to, so every upstream fetch — first
+    // try and reroute — gets one.
+    async function fetchUpstream(url: string, opts: { headers?: Record<string, string> } = {}) {
+      try {
+        return await net.fetch(url, { ...opts, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) });
+      } catch (err) {
+        console.error(`[wavy-stream] upstream error: ${String(err).slice(0, 120)}`);
+        return null;
+      }
+    }
+
+    const res = await fetchUpstream(stream.url, { headers });
+    // the URL is dead, not merely unhappy — reroute discards it before asking
+    // for a new one, so this cannot re-serve the same corpse
+    if (!res) return dead(stream, 'timeout');
+    console.log(`[wavy-stream] ${videoId} upstream=${res.status} ct=${res.headers.get('content-type')} host=${new URL(stream.url).host} range=${range ?? '-'}`);
+
+    // Any upstream failure is a dead source: never hand its error body to the
+    // media pipeline (a 429 JSON page was being served as audio). Invalidate and
+    // cascade once, then give up with a real error status.
+    if (res.status >= 400) return dead(stream, String(res.status));
+
+    return typedAudio(res, videoId, stream.quality?.codec, range, cors);
+
+    /** Invalidate, pick the next source, restart from byte 0, or give up. */
+    async function dead(prev: NonNullable<ReturnType<typeof cachedStream>>, why: string) {
+      console.log(`[wavy-stream] ${why} from ${prev.source ?? 'youtube'} → rerouting`, videoId);
+      const fresh = await rerouteOnFailure(videoId, prev.source);
       const updated = fresh ? streamCache.get(videoId) : null;
       if (!updated) {
         console.error('[wavy-stream] no source left for', videoId);
@@ -258,15 +282,14 @@ app.whenReady().then(() => {
       );
       // the new source is a different file: restart at bytes=0, never replay
       // the old byte offset across the codec change
-      res = await net.fetch(updated.url);
-      console.log(`[wavy-stream] ${videoId} retry upstream=${res.status} ct=${res.headers.get('content-type')}`);
-      if (res.status >= 400) return new Response('source unavailable', { status: 502, headers: cors });
-      stream = updated;
+      const retry = await fetchUpstream(updated.url);
+      if (!retry) return new Response('source unavailable', { status: 502, headers: cors });
+      console.log(`[wavy-stream] ${videoId} retry upstream=${retry.status} ct=${retry.headers.get('content-type')}`);
+      if (retry.status >= 400) return new Response('source unavailable', { status: 502, headers: cors });
       // the source (and often the codec) changed — the old sniff no longer applies
       invalidateMime(videoId);
+      return typedAudio(retry, videoId, updated.quality?.codec, range, cors);
     }
-
-    return typedAudio(res, videoId, stream.quality?.codec, range, cors);
   });
 
   /**

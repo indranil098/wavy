@@ -72,6 +72,37 @@ export type MediaAction = 'prev' | 'toggle' | 'next';
 /** One live bar per window; the renderer reports into whichever exists. */
 let state: ((playing: boolean) => void) | null = null;
 
+/** The window the bar belongs to, so the caption can find it too. */
+let barWindow: BrowserWindow | null = null;
+
+/** How much of "Song — Artist" Windows shows before it starts clipping it. */
+const MAX_CAPTION = 46;
+
+function truncate(text: string): string {
+  if (text.length <= MAX_CAPTION) return text;
+  const cut = text.slice(0, MAX_CAPTION - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${space > MAX_CAPTION * 0.6 ? cut.slice(0, space) : cut}…`;
+}
+
+/**
+ * The song name Windows shows for this window — in the taskbar preview header,
+ * in Alt-Tab, and in the tooltip when you hover the taskbar icon.
+ *
+ * A window is identified by its title, and "Wavy" tells you nothing about a
+ * player you have two of. This is deliberately short: the shell clips the
+ * caption to one line, so the full title has to survive being cut.
+ */
+export function setNowPlaying(info: { title?: string; author?: string } | null): void {
+  const win = barWindow;
+  if (!win || win.isDestroyed()) return;
+  const title = String(info?.title ?? '').trim();
+  const author = String(info?.author ?? '').trim();
+  const caption = title ? truncate(author ? `${title} — ${author}` : title) : 'Wavy';
+  if (win.getTitle() !== caption) win.setTitle(caption);
+  if (process.platform === 'win32' && win.isVisible()) win.setThumbnailToolTip(caption);
+}
+
 /**
  * Attach the bar to [win]. No-op outside Windows — `setThumbarButtons` is a
  * win32-only API, and the taskbar preview itself is a Windows shell feature.
@@ -84,6 +115,10 @@ let state: ((playing: boolean) => void) | null = null;
  * actually sticks.
  */
 export function installThumbnailToolbar(win: BrowserWindow): void {
+  barWindow = win;
+  win.on('closed', () => {
+    if (barWindow === win) barWindow = null;
+  });
   if (process.platform !== 'win32') return;
 
   const icons: Record<keyof typeof GLYPHS, NativeImage> = {

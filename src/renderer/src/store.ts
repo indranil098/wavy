@@ -142,6 +142,8 @@ interface PlayerStore {
   time: number;
   duration: number;
   quality?: QualityInfo;
+  /** playing off YouTube while a lossless/high-bitrate source is searched */
+  qualityUpgrading: boolean;
   volume: number;
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
@@ -459,7 +461,20 @@ function fetchCollection(id: string, force = false): void {
 async function load(track: Track) {
   // A new track supersedes any armed/running blend before the async resolve.
   autodj.stop();
-  useStore.setState({ loading: true, quality: undefined, time: 0, duration: track.duration ?? 0, lyrics: [], lyricsState: 'loading', error: undefined });
+  // auto starts on YouTube and upgrades in the background: say so on the chip
+  // from the first frame, before any event from the main process can arrive
+  const upgrading = useStore.getState().streamSource === 'auto' && Boolean(track.title);
+  armUpgradeWatch(upgrading);
+  useStore.setState({
+    loading: true,
+    quality: undefined,
+    qualityUpgrading: upgrading,
+    time: 0,
+    duration: track.duration ?? 0,
+    lyrics: [],
+    lyricsState: 'loading',
+    error: undefined
+  });
   ensureUpcoming(track);
   try {
     const info = await window.wavy.resolve({
@@ -562,6 +577,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   time: 0,
   duration: 0,
   quality: undefined,
+  qualityUpgrading: false,
   volume: initialVolume,
   shuffle: false,
   repeat: 'off',
@@ -1379,16 +1395,83 @@ void (async () => {
   void fetchHomeFeed();
 })();
 
+/**
+ * The "Upgrading" blink on the quality chip must never outlive the search that
+ * started it — a slow or dead source cannot leave the chip lying.
+ */
+let upgradeWatch: ReturnType<typeof setTimeout> | undefined;
+
+function armUpgradeWatch(upgrading: boolean): void {
+  if (upgradeWatch) clearTimeout(upgradeWatch);
+  upgradeWatch = undefined;
+  if (!upgrading) return;
+  upgradeWatch = setTimeout(() => {
+    upgradeWatch = undefined;
+    if (useStore.getState().qualityUpgrading) useStore.setState({ qualityUpgrading: false });
+  }, 12000);
+}
+
+function settleUpgrade(): void {
+  if (upgradeWatch) clearTimeout(upgradeWatch);
+  upgradeWatch = undefined;
+  if (useStore.getState().qualityUpgrading) useStore.setState({ qualityUpgrading: false });
+}
+
+/**
+ * Re-open the running stream after the main process cached a better source
+ * under the same id. Same position, same play state: the byte offset of the old
+ * file is meaningless in the new container, so this is a time-based seek.
+ */
+function swapSource(videoId: string): void {
+  const el = audio;
+  const at = el.currentTime;
+  const playing = !el.paused;
+  el.addEventListener(
+    'loadedmetadata',
+    () => {
+      if (Number.isFinite(at) && at > 0) {
+        try {
+          el.currentTime = at;
+        } catch {
+          /* the new file may not be seekable until a range lands */
+        }
+      }
+      if (playing) void el.play().catch(() => {});
+    },
+    { once: true }
+  );
+  // a distinct URL, or Chromium serves the bytes it already has for the id
+  el.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
+  el.load();
+}
+
 // The main process may reroute a dead source mid-play — keep the quality chip
 // honest, and restart the track when the source changed: a byte offset from a
 // different file is garbage (or instantly "ends").
-window.wavy.onQuality?.(({ videoId, quality, rerouted }) => {
+window.wavy.onQuality?.(({ videoId, quality, rerouted, upgraded, upgrading }) => {
   const s = useStore.getState();
   if (s.queue[s.index]?.videoId !== videoId) return;
-  const patch: Partial<PlayerStore> = { quality };
+
+  // playing off YouTube while Monochrome/JioSaavn is searched
+  if (upgrading) {
+    useStore.setState({ qualityUpgrading: true });
+    armUpgradeWatch(true);
+    return;
+  }
+  if (upgraded === false) {
+    settleUpgrade();
+    return;
+  }
+
+  const patch: Partial<PlayerStore> = {};
+  if (quality) patch.quality = quality;
   if (rerouted && audio.src) {
     audio.currentTime = 0;
     patch.time = 0;
+  }
+  if (upgraded) {
+    settleUpgrade();
+    if (audio.src) swapSource(videoId);
   }
   useStore.setState(patch);
 });

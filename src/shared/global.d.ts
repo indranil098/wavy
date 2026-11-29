@@ -145,7 +145,17 @@ declare global {
         settings?: { streamSource?: string };
       }): Promise<unknown>;
       imgdata(url: string): Promise<string>;
-      onQuality(cb: (info: { videoId: string; quality: StreamInfo['quality']; rerouted?: boolean }) => void): void;
+      onQuality(
+        cb: (info: {
+          videoId: string;
+          quality?: StreamInfo['quality'];
+          rerouted?: boolean;
+          /** a better source was found and swapped in under the running track */
+          upgraded?: boolean;
+          /** the background search for a better source started / gave up */
+          upgrading?: 'monochrome' | 'jiosaavn';
+        }) => void
+      ): void;
       appVersion(): Promise<string>;
       updaterCheck(): Promise<{ skipped: boolean }>;
       updaterInstall(): void;
@@ -155,6 +165,8 @@ declare global {
       onMediaAction(cb: (action: 'prev' | 'toggle' | 'next') => void): () => void;
       /** report play state so the middle taskbar button shows the right glyph */
       reportMediaState(playing: boolean): void;
+      /** the song name the taskbar preview and Alt-Tab show for the window */
+      setNowPlaying(info: { title: string; author?: string } | null): void;
     };
   }
 }

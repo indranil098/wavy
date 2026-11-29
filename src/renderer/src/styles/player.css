@@ -12,8 +12,8 @@
 
 .player {
   --np-text: #f8f6ff;
-  --np-dim: rgba(248, 246, 255, 0.62);
-  --np-faint: rgba(248, 246, 255, 0.4);
+  --np-dim: rgba(248, 246, 255, 0.72);
+  --np-faint: rgba(248, 246, 255, 0.5);
   --np-line: rgba(255, 255, 255, 0.1);
   --np-line-strong: rgba(255, 255, 255, 0.16);
   --np-hover: rgba(255, 255, 255, 0.09);
@@ -55,29 +55,96 @@
 
 .np-bg { position: absolute; inset: 0; overflow: hidden; background: var(--np-ink); }
 
-.np-bg-layer { position: absolute; inset: 0; }
+.np-bg-layer { position: absolute; inset: 0; isolation: isolate; }
+
+/* The record's own light, blown up and set moving. Two copies drift in
+   opposite directions and screen over each other, so the colour keeps folding
+   into new shapes instead of sitting there like blurred wallpaper. */
+.np-bg-flow {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  transform: translateZ(0);
+}
 
 .np-bg-art {
   position: absolute;
-  inset: -14%;
-  width: 128%;
-  height: 128%;
+  inset: -24%;
+  width: 148%;
+  height: 148%;
   object-fit: cover;
-  filter: blur(40px) saturate(1.55) brightness(0.6);
-  transform: scale(1.06);
-  will-change: opacity;
+  filter: blur(64px) saturate(1.9) brightness(1.02);
+  pointer-events: none;
 }
 
+.np-bg-art-b {
+  filter: blur(90px) saturate(2.2) brightness(0.86);
+  mix-blend-mode: screen;
+  opacity: 0.82;
+}
+
+.np-bg-flow-a { animation: np-drift-a 42s ease-in-out infinite alternate; }
+.np-bg-flow-b { animation: np-drift-b 56s ease-in-out infinite alternate; }
+
+@keyframes np-drift-a {
+  from { transform: scale(1.04) translate3d(-3.4%, 2.6%, 0) rotate(-2deg); }
+  to   { transform: scale(1.18) translate3d(3.2%, -3.4%, 0) rotate(2.6deg); }
+}
+
+@keyframes np-drift-b {
+  from { transform: scale(1.22) translate3d(4%, -3%, 0) rotate(3.4deg); }
+  to   { transform: scale(1.03) translate3d(-4.2%, 3.4%, 0) rotate(-3.6deg); }
+}
+
+/* A slow band of light that travels across the blur once a minute — this is
+   the bit that reads as flowing rather than merely out of focus. */
+.np-bg-sheen {
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(44% 40% at 26% 30%, rgba(255, 255, 255, 0.17), transparent 70%),
+    radial-gradient(40% 36% at 76% 68%, rgba(var(--accent-rgb), 0.12), transparent 72%);
+  mix-blend-mode: screen;
+  will-change: transform;
+  animation: np-sheen 48s ease-in-out infinite alternate;
+}
+
+@keyframes np-sheen {
+  from { transform: translate3d(-7%, 3%, 0) scale(1); }
+  to   { transform: translate3d(8%, -5%, 0) scale(1.22); }
+}
+
+/* A floor, not a wash: additive light lifts a nearly-black cover off black
+   without touching the highlights, where a multiplicative or screen lift
+   used to bleach the bright ones. */
+.np-bg-lift {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(34, 26, 58) 0%,
+    rgb(28, 22, 48) 55%,
+    rgb(22, 18, 40) 100%
+  );
+  mix-blend-mode: plus-lighter;
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+/* Shade only where it is needed: a breath at the top for the window chrome,
+   a real one at the bottom for the transport. The middle stays light. */
 .np-bg-tint {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(6, 6, 9, 0.4) 0%, rgba(6, 6, 9, 0.62) 50%, rgba(5, 5, 8, 0.93) 100%);
+  background:
+    linear-gradient(180deg, rgba(8, 7, 12, 0.3) 0%, rgba(8, 7, 12, 0) 18%),
+    linear-gradient(180deg, rgba(8, 7, 12, 0.02) 0%, rgba(8, 7, 12, 0.26) 54%, rgba(6, 6, 10, 0.82) 100%);
 }
 
 .np-bg-veil {
   position: absolute;
   inset: 0;
-  background: radial-gradient(128% 96% at 50% 42%, transparent 28%, rgba(4, 4, 7, 0.74) 100%);
+  background: radial-gradient(130% 100% at 50% 40%, transparent 36%, rgba(5, 5, 9, 0.5) 100%);
 }
 
 .np-noise {
@@ -85,7 +152,7 @@
   inset: 0;
   background-image: var(--np-noise);
   background-size: 180px 180px;
-  opacity: 0.07;
+  opacity: 0.06;
   mix-blend-mode: soft-light;
   pointer-events: none;
 }
@@ -144,7 +211,9 @@
   inset: 56px 0 0;
   display: grid;
   place-items: center;
-  padding: 12px 36px 34px;
+  /* equal top/bottom so the card sits on the window's centre line; the old
+     12/34 split nudged the whole stage 11px up */
+  padding: 22px 36px;
 }
 
 .np-card {
@@ -197,10 +266,10 @@
 .np-disc-wrap::before {
   content: "";
   position: absolute;
-  inset: -12%;
+  inset: -18%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 52%, transparent 72%);
-  filter: blur(22px);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 50%, transparent 72%);
+  filter: blur(26px);
 }
 
 .np-disc {
@@ -301,10 +370,10 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
-.np-byline { margin-top: 9px; color: var(--np-dim); font-size: 13.5px; line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.np-byline { margin-top: 9px; color: var(--np-dim); font-size: 13.5px; line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35); }
 
 .np-byline .row-link { color: inherit; font-size: inherit; max-width: none; }
 .np-byline .row-link:hover, .np-byline .row-link:focus-visible { color: var(--np-text); }
@@ -428,6 +497,35 @@
   font-size: 9.5px;
   letter-spacing: 0.08em;
   white-space: nowrap;
+  transition: color 220ms ease, border-color 220ms ease;
+}
+
+/* The track is already playing off YouTube; the lossless search is still out.
+   A quiet pulse says "this is the temporary source", and stops the moment the
+   better one takes over. */
+.np-quality.is-upgrading {
+  color: var(--np-text, #fff);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  animation: np-upgrading 1.5s ease-in-out infinite;
+}
+
+@keyframes np-upgrading {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0);
+  }
+  50% {
+    opacity: 0.55;
+    box-shadow: 0 0 10px 0 rgba(var(--accent-rgb), 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-quality.is-upgrading {
+    animation: none;
+    opacity: 0.8;
+  }
 }
 
 /* --------------------------------------------------------- transport */
@@ -552,12 +650,18 @@
   border-left: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+/* No shade behind the lyrics. A pool of black behind the column read as a
+   panel bolted onto the record — the brightest part of the room went dark the
+   moment lyrics opened. The backdrop flows straight through the rail now and
+   the lines carry their own contrast. */
+
 /* absolutely filled, so the pane's height is the inner's height exactly:
    a percentage chain through the extra AnimatePresence wrapper left the queue
    with no definite height, so its list grew past the window instead of scrolling */
 .np-rail-pane {
   position: absolute;
   inset: 0;
+  z-index: 1;
   padding-left: 36px;
   display: flex;
   flex-direction: column;
@@ -586,6 +690,8 @@
   height: 80px;
   color: var(--np-text);
   font-size: clamp(17px, 2.1vh, 22px);
+  /* the wash runs under the words now, so they need their own separation */
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.4);
 }
 
 .np-rail .lyrics-empty { color: var(--np-dim); font-size: 14px; }
@@ -913,12 +1019,18 @@
   --np-heart: #e23e66;
 }
 
-:root[data-theme='light'] .np-bg-art { filter: blur(40px) saturate(1.3) brightness(1.05); opacity: 0.8; }
+:root[data-theme='light'] .np-bg-art { filter: blur(56px) saturate(1.6) brightness(1.0); opacity: 0.95; }
+:root[data-theme='light'] .np-bg-art-b { mix-blend-mode: soft-light; opacity: 0.55; }
+/* the lift exists to keep a dark cover off pure black; a light theme has no
+   such problem, so screen-blending violet there only bleaches the picture */
+:root[data-theme='light'] .np-bg-lift { display: none; }
+:root[data-theme='light'] .np-bg-sheen { opacity: 0.5; }
+:root[data-theme='light'] .np-rail .lyrics-line { text-shadow: 0 1px 12px rgba(255, 255, 255, 0.5); }
 
 :root[data-theme='light'] .np-bg-tint {
   background:
-    radial-gradient(58% 48% at 22% 16%, rgba(var(--accent-rgb), 0.25), transparent 70%),
-    linear-gradient(180deg, rgba(250, 247, 255, 0.58) 0%, rgba(246, 241, 252, 0.8) 52%, rgba(238, 232, 246, 0.94) 100%);
+    radial-gradient(58% 48% at 22% 16%, rgba(var(--accent-rgb), 0.18), transparent 70%),
+    linear-gradient(180deg, rgba(252, 250, 255, 0.4) 0%, rgba(249, 245, 253, 0.6) 52%, rgba(241, 236, 248, 0.9) 100%);
 }
 
 :root[data-theme='light'] .np-bg-veil {
@@ -935,12 +1047,14 @@
 /* ---------------------------------------------------------- blur off */
 
 .no-blur .np-bg-art { display: none; }
+.no-blur .np-bg-sheen { display: none; }
 .no-blur .player-mini { backdrop-filter: none; background: var(--np-glass-solid); }
 .no-blur .np-rail .lyrics-src select { backdrop-filter: none; }
 
 /* --------------------------------------------------------- reduced motion */
 
 @media (prefers-reduced-motion: reduce) {
+  .np-bg-flow-a, .np-bg-flow-b, .np-bg-sheen { animation: none !important; }
   .np-card, .np-rail, .player-mini-art.is-spinning {
     animation: none !important;
     transition: none !important;

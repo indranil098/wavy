@@ -17,7 +17,7 @@ import {
 } from './ContextMenu';
 
 function fmtTime(sec?: number): string {
-  if (!sec || !Number.isFinite(sec)) return '–:––';
+  if (!sec || !Number.isFinite(sec)) return '';
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;

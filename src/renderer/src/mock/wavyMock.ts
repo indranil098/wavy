@@ -286,6 +286,7 @@ export function installMockWavy(): void {
     },
     onMediaAction() {},
     reportMediaState() {},
+  setNowPlaying() {},
     async resolve() {
       return null;
     },

@@ -36,7 +36,7 @@ interface CollectionEntry {
 }
 
 function fmtTime(sec?: number): string {
-  if (!sec || !Number.isFinite(sec)) return '–:––';
+  if (!sec || !Number.isFinite(sec)) return '';
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
@@ -135,7 +135,7 @@ function TrackRow({
       </div>
       {liked && <Icon name="heart" size={14} />}
       {isCurrent && <span className="eq" aria-hidden="true" />}
-      <span className="track-duration">{fmtTime(track.duration)}</span>
+      {track.duration ? <span className="track-duration">{fmtTime(track.duration)}</span> : null}
       <button
         className="track-play"
         aria-label={`Play ${track.title}`}
