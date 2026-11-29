@@ -5,6 +5,8 @@ import { pickKind, textOf, type FeedItem, type FeedSection, type MoodItem } from
 import { mintContentPot } from './poToken';
 import { storedCookie } from './auth';
 import { likeRequest } from '../../shared/like';
+import { scoreVersion, versionQueries, type VersionTarget } from '../../shared/audioVersion';
+import { getLibrary, forgetAudioVersion, setAudioVersion, audioMissIsFresh, rememberAudioMiss } from '../library';
 import { logError, mainLog } from '../log';
 
 // youtube.js (v18) requires a JS evaluator for deciphering stream URLs.
@@ -828,11 +830,11 @@ async function rawAlbumTracks(client: Innertube, albumId: string): Promise<Track
   return out;
 }
 
-/** Playlist / mix page: header and every page of its track list. */
+/** Playlist / mix page: header, every page of its track list, and which rows are videos. */
 async function playlistPage(
   client: Innertube,
   playlistId: string
-): Promise<{ header: PageHeader; tracks: Track[] }> {
+): Promise<{ header: PageHeader; tracks: Track[]; videoIds: Set<string> }> {
   type PlaylistPage = {
     header?: unknown;
     items?: RawRow[];
@@ -843,6 +845,11 @@ async function playlistPage(
   const header = headerFrom(page.header);
   const out: Track[] = [];
   const seen = new Set<string>();
+  // YouTube Music marks a row 'video' when it is a music-video upload rather
+  // than the catalogue recording. Only the row carries that distinction — the
+  // Track it becomes does not — so it is collected here while it is still
+  // visible, for Liked Music to re-read as the song it promotes.
+  const videoIds = new Set<string>();
   let guard = 0;
   while (page && guard++ < 20) {
     for (const row of page.items ?? []) {
@@ -850,6 +857,7 @@ async function playlistPage(
       const track = trackFromRow(row);
       if (!track) continue;
       seen.add(row.id);
+      if ((row as { item_type?: string }).item_type === 'video') videoIds.add(track.videoId);
       out.push(track);
     }
     if (!page.has_continuation || typeof page.getContinuation !== 'function') break;
@@ -860,7 +868,7 @@ async function playlistPage(
       break;
     }
   }
-  return { header, tracks: out };
+  return { header, tracks: out, videoIds };
 }
 
 /** Load a playlist / album / mix into playable tracks (follows continuation pages). */
@@ -1140,21 +1148,171 @@ export async function setRemoteLike(videoId: string, liked: boolean): Promise<bo
     // target, and YouTube now answers 400 INVALID_ARGUMENT for it. The endpoint
     // accepts { target: { videoId } } (verified against the live account API).
     await client.actions.execute(endpoint, body);
-    return true;
   } catch (err) {
     const detail = String(err).slice(0, 240);
     console.warn('[wavy] like write failed:', detail);
     mainLog('account', `like write failed ${videoId} liked=${liked}: ${detail}`);
     return false;
   }
+  if (!liked) await unlikeReplacedVideos(client, videoId);
+  return true;
 }
 
-/** The account's Liked Music, as playable tracks. Null when signed out. */
+/**
+ * Removes the like still standing on a video this song replaced.
+ *
+ * A song that reached Liked Music as a music video is liked by YouTube under
+ * the *video's* id. Unliking the song alone leaves that like in place, so the
+ * next sync finds the video again and the entry comes back — the heart would
+ * look broken. The mapping is read from the library and dropped once used.
+ */
+async function unlikeReplacedVideos(client: Innertube, audioVideoId: string): Promise<void> {
+  const versions = getLibrary().audioVersions ?? {};
+  const sources = Object.entries(versions)
+    .filter(([, track]) => track?.videoId === audioVideoId)
+    .map(([videoId]) => videoId);
+  for (const sourceId of sources) {
+    try {
+      const { endpoint, body } = likeRequest(sourceId, false);
+      await client.actions.execute(endpoint, body);
+      forgetAudioVersion(sourceId);
+      audioVersionMemo.delete(sourceId);
+    } catch (err) {
+      console.warn('[wavy] replaced-video unlike failed:', String(err).slice(0, 160));
+    }
+  }
+}
+
+/**
+ * How many video likes one sync will look up.
+ *
+ * Bounded because each lookup is a search: a library made mostly of music
+ * videos would otherwise hold the like sync open behind a long chain of
+ * requests. Anything past the cap keeps its video row until a later launch.
+ */
+const MAX_VIDEO_LOOKUPS = 60;
+
+/** Resolved this session already — [null] means "asked, no song turned up". */
+const audioVersionMemo = new Map<string, Track | null>();
+
+/** The best of [rows] that really is the recording behind [track]. */
+function bestCatalogueMatch(rows: Track[], track: Track, target: VersionTarget): Track | null {
+  let best: { track: Track; score: number } | null = null;
+  for (const row of rows) {
+    if (row.videoId === track.videoId) continue;
+    const score = scoreVersion(
+      {
+        videoId: row.videoId,
+        title: row.title,
+        artist: row.author,
+        duration: typeof row.duration === 'number' ? row.duration : null
+      },
+      target
+    );
+    if (score === null) continue;
+    if (!best || score > best.score) best = { track: row, score };
+  }
+  return best?.track ?? null;
+}
+
+/**
+ * The catalogue release a liked music video stands for.
+ *
+ * YouTube Music's Liked Music is a list of the videos the account rated, and a
+ * music-video upload is one of them. The song is what belongs in a library, so
+ * the video is swapped for it: same title, same artist, the release's own id,
+ * square artwork and its runtime. Resolution is a search on the cleaned title
+ * and takes the closest song match — never the first row, which is how a
+ * library ends up playing a cover under the right name.
+ *
+ * Returns the video unchanged when nothing convincing turns up. Playing a
+ * video's own audio track beats quietly substituting the wrong recording.
+ */
+async function catalogueVersionOf(track: Track): Promise<Track> {
+  if (audioVersionMemo.has(track.videoId)) return audioVersionMemo.get(track.videoId) ?? track;
+  const stored = getLibrary().audioVersions?.[track.videoId];
+  if (stored?.videoId) {
+    audioVersionMemo.set(track.videoId, stored);
+    return stored;
+  }
+  // A video with no song behind it — a Coke Studio session, a bhajan, a live
+  // take — is asked about once, not on every launch. The answer is remembered
+  // for a while rather than forever: a catalogue does grow.
+  if (audioMissIsFresh(track.videoId)) {
+    audioVersionMemo.set(track.videoId, null);
+    return track;
+  }
+  const target: VersionTarget = {
+    title: track.title,
+    artist: track.author,
+    duration: typeof track.duration === 'number' ? track.duration : null
+  };
+  for (const query of versionQueries(target)) {
+    let rows: Track[] = [];
+    try {
+      rows = await search(query);
+    } catch {
+      rows = [];
+    }
+    // search() hands back Tracks, whose credit is `author`; the matcher speaks
+    // `artist`, and reading the wrong field silently uncredits every row.
+    const hit = bestCatalogueMatch(rows, track, target);
+    if (!hit) continue;
+    audioVersionMemo.set(track.videoId, hit);
+    setAudioVersion(track.videoId, hit);
+    mainLog('library', `liked video ${track.videoId} → ${hit.videoId} (${hit.title})`);
+    return hit;
+  }
+  audioVersionMemo.set(track.videoId, null);
+  rememberAudioMiss(track.videoId);
+  mainLog('library', `liked video ${track.videoId} has no song match: ${track.title}`);
+  return track;
+}
+
+/**
+ * Rewrites a liked list so its music videos read as their songs.
+ *
+ * Two likes of the same recording — the song and its video — collapse into the
+ * one entry, because the library should not show a duplicate just because
+ * YouTube stores them separately.
+ */
+async function resolveLikedVideos(tracks: Track[], videoIds: Set<string>): Promise<Track[]> {
+  if (!videoIds.size) return tracks;
+  const lookups = tracks
+    .map((track, index) => ({ track, index }))
+    .filter(({ track }) => videoIds.has(track.videoId))
+    .slice(0, MAX_VIDEO_LOOKUPS);
+  const out = [...tracks];
+  for (let at = 0; at < lookups.length; at += 4) {
+    const batch = lookups.slice(at, at + 4);
+    const resolved = await Promise.all(batch.map(({ track }) => catalogueVersionOf(track)));
+    resolved.forEach((track, i) => {
+      out[batch[i]!.index] = track;
+    });
+  }
+  const seen = new Set<string>();
+  return out.filter((track) => {
+    if (seen.has(track.videoId)) return false;
+    seen.add(track.videoId);
+    return true;
+  });
+}
+
+/**
+ * The account's Liked Music, as playable songs. Null when signed out.
+ *
+ * Liked Music is whatever the account rated, videos included — a music video
+ * liked on the watch page lands in the same list as a song liked on its own
+ * page. A library should be made of recordings, so video rows are re-read as
+ * the catalogue release they promote before the list is returned; see
+ * [catalogueVersionOf].
+ */
 export async function fetchLikedTracks(): Promise<Track[] | null> {
   const client = await getClient();
   if (!client.session.logged_in) return null;
   try {
-    return await getPlaylistTracks(LIKED_PLAYLIST_ID);
+    const page = await playlistPage(client, LIKED_PLAYLIST_ID);
+    return await resolveLikedVideos(page.tracks, page.videoIds);
   } catch (err) {
     console.warn('[wavy] liked songs read failed:', String(err).slice(0, 160));
     return null;

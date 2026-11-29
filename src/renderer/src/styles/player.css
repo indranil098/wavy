@@ -583,7 +583,7 @@
 .np-rail .lyrics-list { padding: 0 10px 0 0; }
 
 .np-rail .lyrics-line {
-  height: 64px;
+  height: 80px;
   color: var(--np-text);
   font-size: clamp(17px, 2.1vh, 22px);
 }
@@ -810,6 +810,57 @@
 .player-mini .track-menu-btn { width: 32px; height: 32px; flex: 0 0 auto; opacity: 0.7; }
 .player-mini .track-menu-btn:hover, .player-mini .track-menu-btn.is-open { opacity: 1; }
 
+
+/* the lyric band — not a second surface: it lives inside the pill, full-bleed,
+   so the bar itself wakes up around the line being sung */
+.player-mini-lyrics {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% + 28px);
+  margin: -8px -14px 0;
+  padding: 0 18px;
+  overflow: hidden;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* no divider: the band is the lit top of the bar, not a second row */
+.player-mini-lyrics {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0));
+}
+
+.player-mini-line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.player-mini-line-text {
+  display: -webkit-box;
+  width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 24px;
+  color: var(--np-text);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+:root[data-theme='light'] .player-mini-lyrics {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
+}
+
+:root[data-theme='light'] .player-mini-lyrics .kw {
+  background-image: linear-gradient(90deg, #17131d var(--p, 0%), rgba(23, 19, 29, 0.42) var(--p, 0%));
+}
+
 /* ------------------------------------------------------------ responsive */
 
 @media (max-width: 1060px) {
@@ -895,6 +946,7 @@
     transition: none !important;
   }
   .np-play, .np-like, .np-icon-btn { transition: none; }
+  .lyrics-list { transition: none; }
 }
 
 /* --------------------------------------------------------- press feedback

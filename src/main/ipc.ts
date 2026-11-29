@@ -12,7 +12,7 @@ import {
   clearStoredAuth,
   refreshStoredCookie
 } from './providers/auth';
-import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
+import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, lookupVideoMetadata, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
 import { logError, mainLog } from './log';
@@ -320,6 +320,43 @@ export function registerIpc() {
         input?.source ?? 'auto'
       )
   );
+
+  // A few source rows (mostly station tails) arrive without a duration, which
+  // left blank times in Recent. Resolve those ids lazily, four at a time, and
+  // keep the answers for the rest of the session.
+  const durationCache = new Map<string, number>();
+  const durationJobs = new Map<string, Promise<number | null>>();
+  function lookupDuration(videoId: string): Promise<number | null> {
+    const cached = durationCache.get(videoId);
+    if (cached) return Promise.resolve(cached);
+    const pending = durationJobs.get(videoId);
+    if (pending) return pending;
+    const job = lookupVideoMetadata(videoId)
+      .then((meta) => {
+        const seconds = Math.round(Number(meta?.duration));
+        if (Number.isFinite(seconds) && seconds > 0) {
+          durationCache.set(videoId, seconds);
+          return seconds;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => durationJobs.delete(videoId));
+    durationJobs.set(videoId, job);
+    return job;
+  }
+  ipcMain.handle('wavy:track-durations', async (_e, videoIds: string[]) => {
+    const ids = [...new Set((Array.isArray(videoIds) ? videoIds : []).map((id) => String(id ?? '')).filter(Boolean))].slice(0, 24);
+    const out: Record<string, number> = {};
+    for (let at = 0; at < ids.length; at += 4) {
+      const batch = ids.slice(at, at + 4);
+      const found = await Promise.all(batch.map(async (id) => [id, await lookupDuration(id)] as const));
+      for (const [id, seconds] of found) {
+        if (seconds) out[id] = seconds;
+      }
+    }
+    return out;
+  });
 
   ipcMain.handle('wavy:providers', () =>
     LYRICS_SOURCES.map((s) => ({ id: s.id, name: s.name, wordLevel: s.wordLevel, note: s.note }))

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="solid" data-tone="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photograph credits — Wavy</title>
+<meta name="description" content="Photograph credits for the Wavy website.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="styles.css">
+<style>
+.credits-page{background:#fff;color:#111;min-height:100svh}
+.credits-nav{height:78px;border-bottom:1px solid #e6e6e8;display:flex;align-items:center;justify-content:space-between;padding:0 40px}
+.credits-nav .nav__logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:22px;letter-spacing:-.03em;text-decoration:none;color:#111}
+.credits-nav .nav__logo img{width:30px;height:30px;border-radius:8px;object-fit:contain}
+.credits-nav .btn{height:38px;font-size:14px;padding:0 16px}
+.credits-main{max-width:920px;margin:0 auto;padding:76px 40px 96px}
+.credits-main .sec-label{margin:0 0 18px}
+.credits-main h1{margin:0;font-size:clamp(54px,7vw,82px);line-height:.95;letter-spacing:-.045em;font-weight:500}
+.credits-intro{max-width:590px;margin:24px 0 52px;font-size:18px;line-height:1.5;color:#555;letter-spacing:-.01em}
+.credits-rows{border-top:1px solid #dedee1}
+.credit{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:28px;align-items:center;padding:26px 0;border-bottom:1px solid #dedee1}
+.credit h2{margin:4px 0 0;font-size:24px;line-height:1.1;letter-spacing:-.025em;font-weight:500}
+.credit .role{font:400 10px/1 "DM Mono",monospace;text-transform:uppercase;letter-spacing:.13em;color:#1a4be0}
+.credit p{margin:0;font-size:14px;line-height:1.45;color:#555}.credit p b{display:block;color:#111;font-weight:500}
+.credit a{font:400 11px/1 "DM Mono",monospace;letter-spacing:.04em;color:#111;text-decoration:none;border-bottom:1px solid #bfc8e8;padding-bottom:5px;white-space:nowrap}.credit a:hover{color:#1a4be0;border-color:#1a4be0}
+.credits-note{margin:44px 0 0;max-width:620px;font-size:13px;line-height:1.55;color:#777}
+.credits-foot{display:flex;justify-content:space-between;gap:20px;margin-top:64px;padding-top:18px;border-top:1px solid #dedee1;font:400 10px/1.5 "DM Mono",monospace;text-transform:uppercase;letter-spacing:.08em;color:#888}
+.credits-foot a{color:#111;text-decoration:none}
+@media(max-width:719px){.credits-nav{padding:0 20px;height:70px}.credits-main{padding:52px 20px 64px}.credits-intro{font-size:16px;margin-bottom:36px}.credit{grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;padding:22px 0}.credit p{grid-column:1/-1;grid-row:2}.credit a{grid-column:2;grid-row:1;justify-self:end}.credit h2{font-size:21px}.credits-foot{flex-direction:column;gap:8px}}
+</style>
+</head>
+<body class="credits-page">
+<header class="credits-nav"><a class="nav__logo" href="index.html"><img src="assets/wavy-mark.png" alt="" width="30" height="30">Wavy</a><a class="btn btn--sm" href="index.html">Back to the site</a></header>
+<main class="credits-main">
+<p class="sec-label">Credits</p>
+<h1>Photographs.</h1>
+<p class="credits-intro">The record sleeve, synthesizer and guitar on this site are licensed stand-in photographs, not screenshots. The player interface itself is built from HTML and CSS.</p>
+<div class="credits-rows">
+<article class="credit"><div><span class="role">Record sleeve</span><h2>12-inch vinyl LP</h2></div><p><b>Evan-Amos</b>Public domain</p><a href="https://commons.wikimedia.org/wiki/File:12in-Vinyl-LP-Record-Angle.jpg">Wikimedia Commons ↗</a></article>
+<article class="credit"><div><span class="role">Synthesizer</span><h2>Crumar DS2</h2></div><p><b>PerfectCircuit</b>CC0</p><a href="https://commons.wikimedia.org/wiki/File:Crumar_Digital_Synthesizer_DS2_(front).jpg">Wikimedia Commons ↗</a></article>
+<article class="credit"><div><span class="role">Guitar</span><h2>Old vintage electric</h2></div><p><b>Dejan Krsmanovic</b>CC BY 2.0</p><a href="https://commons.wikimedia.org/wiki/File:Old_Vintage_Electric_Guitar_(51910211812).jpg">Wikimedia Commons ↗</a></article>
+</div>
+<p class="credits-note">Wavy is an independent, open-source project. YouTube Music is a trademark of Google LLC; Wavy is not affiliated with Google. The Wavy mark is part of the project and is used here to identify it.</p>
+<div class="credits-foot"><span>© 2026 Wavy · AGPL-3.0-only</span><a href="index.html">wavy / home</a></div>
+</main>
+</body>
+</html>

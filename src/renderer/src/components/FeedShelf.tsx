@@ -31,51 +31,62 @@ export function useInViewOnce<T extends HTMLElement>(rootMargin = '220px') {
 }
 
 /**
+ * What a feed card does when it is clicked, hovered and right-clicked: songs
+ * start playing, everything else opens its page, and the menu is the same
+ * track/collection menu the rest of the app uses. Shared so Home's cards and
+ * the album/artist shelves behave identically.
+ */
+export function useFeedItemActions(item: FeedItem) {
+  const playFeedSong = useStore((s) => s.playFeedSong);
+  const openCollection = useStore((s) => s.openCollection);
+  return {
+    onClick: () => {
+      if (item.kind === 'song') playFeedSong(item);
+      else openCollection(item);
+    },
+    onPointerEnter: () => {
+      if (item.kind !== 'song') prefetchCollection(item.id);
+    },
+    onFocus: () => {
+      if (item.kind !== 'song') prefetchCollection(item.id);
+    },
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (item.kind === 'song') {
+        openTrackMenu(feedTrack(item), anchorFromEvent(e));
+      } else {
+        prefetchCollection(item.id);
+        openCollectionMenu(
+          {
+            id: item.id,
+            kind: item.kind,
+            title: item.title,
+            subtitle: item.subtitle,
+            thumb: item.thumb,
+            artistId: item.artistId,
+            artistName: item.author
+          },
+          anchorFromEvent(e)
+        );
+      }
+    }
+  };
+}
+
+/**
  * One feed card: songs start a station, everything else opens its page.
  * Shared by Home and the album/artist shelves so a card behaves the same
  * wherever it appears.
  */
 export function FeedCard({ item, index = -1 }: { item: FeedItem; index?: number }) {
-  const playFeedSong = useStore((s) => s.playFeedSong);
-  const openCollection = useStore((s) => s.openCollection);
-
-  const onClick = () => {
-    if (item.kind === 'song') playFeedSong(item);
-    else openCollection(item);
-  };
+  const actions = useFeedItemActions(item);
 
   return (
     <button
       className={`feed-card ${item.shape === 'circle' || item.kind === 'artist' ? 'is-circle' : ''}`}
-      onClick={onClick}
-      onPointerEnter={() => {
-        if (item.kind !== 'song') prefetchCollection(item.id);
-      }}
-      onFocus={() => {
-        if (item.kind !== 'song') prefetchCollection(item.id);
-      }}
       title={item.title}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (item.kind === 'song') {
-          openTrackMenu(feedTrack(item), anchorFromEvent(e));
-        } else {
-          prefetchCollection(item.id);
-          openCollectionMenu(
-            {
-              id: item.id,
-              kind: item.kind,
-              title: item.title,
-              subtitle: item.subtitle,
-              thumb: item.thumb,
-              artistId: item.artistId,
-              artistName: item.author
-            },
-            anchorFromEvent(e)
-          );
-        }
-      }}
+      {...actions}
       style={{ '--i': index } as React.CSSProperties}
     >
       <div className="feed-art">

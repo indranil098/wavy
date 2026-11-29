@@ -4,6 +4,7 @@ import App from './App';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/player.css';
+import './styles/feed.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

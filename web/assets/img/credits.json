@@ -1,0 +1,49 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f56260127.webp",
+   "files": [
+    "photo-f56260127-500.webp",
+    "photo-f56260127-960.webp",
+    "photo-f56260127.webp"
+   ],
+   "id": "f56260127",
+   "alt": "12in-Vinyl-LP-Record-Angle",
+   "by": "Evan-Amos",
+   "licence": "Public domain",
+   "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "page": "https://commons.wikimedia.org/wiki/File:12in-Vinyl-LP-Record-Angle.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f52248608.webp",
+   "files": [
+    "photo-f52248608-500.webp",
+    "photo-f52248608-960.webp",
+    "photo-f52248608.webp"
+   ],
+   "id": "f52248608",
+   "alt": "Crumar Digital Synthesizer DS2 (front)",
+   "by": "PerfectCircuit",
+   "licence": "CC0",
+   "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "page": "https://commons.wikimedia.org/wiki/File:Crumar_Digital_Synthesizer_DS2_(front).jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f134047229-960.webp",
+   "files": [
+    "photo-f134047229-500.webp",
+    "photo-f134047229-960.webp"
+   ],
+   "id": "f134047229",
+   "alt": "Old Vintage Electric Guitar (51910211812)",
+   "by": "Dejan Krsmanovic",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Old_Vintage_Electric_Guitar_(51910211812).jpg",
+   "source": "Wikimedia Commons"
+  }
+ ]
+}

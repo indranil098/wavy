@@ -362,6 +362,23 @@ function ensureUpcoming(current?: Track): void {
   void useStore.getState().refillStation();
 }
 
+/**
+ * The decoded stream is the last word on a track's length. Some station rows
+ * arrive without one, and that empty value used to ride into Recent and make
+ * the duration column look broken. Fill the queue + history once metadata is
+ * known, and persist it so the fix survives a restart.
+ */
+function rememberDuration(videoId: string, seconds: number): void {
+  if (!videoId || !Number.isFinite(seconds) || seconds <= 0) return;
+  const rounded = Math.round(seconds);
+  const s = useStore.getState();
+  const queue = s.queue.map((t) => (t.videoId === videoId && !t.duration ? { ...t, duration: rounded } : t));
+  const recents = s.recents.map((t) => (t.videoId === videoId && !t.duration ? { ...t, duration: rounded } : t));
+  if (queue.every((t, i) => t === s.queue[i]) && recents.every((t, i) => t === s.recents[i])) return;
+  useStore.setState({ queue, recents });
+  persistLibrary({ recents, session: s.queue.length ? { queue, index: s.index } : null });
+}
+
 // one collection page load at a time — a slow album must never paint over the
 // artist page the listener opened next
 let collectionToken = 0;
@@ -475,12 +492,25 @@ async function load(track: Track) {
     // remember in recents + persist the session (queue restore on next boot)
     {
       const s = useStore.getState();
-      const recents = [track, ...s.recents.filter((r) => r.videoId !== track.videoId)].slice(0, 100);
-      const idx = s.queue.findIndex((t) => t.videoId === track.videoId);
-      useStore.setState({ recents });
+      const current = s.queue[s.index];
+      const previous = s.recents.find((r) => r.videoId === track.videoId);
+      // metadata can land before this block, so the queue may already know the
+      // length even when the track that started the load did not
+      const known =
+        track.duration ||
+        (current?.videoId === track.videoId ? current.duration : undefined) ||
+        previous?.duration ||
+        undefined;
+      const entry = known ? { ...track, duration: known } : track;
+      const queue = known
+        ? s.queue.map((t) => (t.videoId === track.videoId && !t.duration ? { ...t, duration: known } : t))
+        : s.queue;
+      const recents = [entry, ...s.recents.filter((r) => r.videoId !== track.videoId)].slice(0, 100);
+      const idx = queue.findIndex((t) => t.videoId === track.videoId);
+      useStore.setState({ recents, queue });
       persistLibrary({
         recents,
-        session: s.queue.length ? { queue: s.queue, index: idx >= 0 ? idx : s.index } : null
+        session: queue.length ? { queue, index: idx >= 0 ? idx : s.index } : null
       });
     }
 
@@ -493,7 +523,8 @@ async function load(track: Track) {
     }
 
     // lyrics — fetched after playback starts so they never block music
-    fetchLyrics(track);
+    const latest = useStore.getState().recents[0];
+    fetchLyrics(latest?.videoId === track.videoId ? latest : track);
   } catch (err) {
     console.error('[wavy] load failed:', err);
     // User pressing pause before src loads aborts play() — not an error worth showing
@@ -1376,6 +1407,12 @@ for (const el of [decks[0].el, decks[1].el]) {
     if (!isFront(el)) return;
     useStore.setState({ time: el.currentTime, duration: el.duration || 0 });
   });
+  el.addEventListener('loadedmetadata', () => {
+    if (!isFront(el)) return;
+    const s = useStore.getState();
+    const current = s.queue[s.index];
+    if (current) rememberDuration(current.videoId, el.duration);
+  });
   el.addEventListener('play', () => {
     if (!isFront(el)) return;
     useStore.setState({ playing: true });
@@ -1426,6 +1463,7 @@ const autodj = new AutoDJ(
       if (!incoming) return;
       flipFront();
       useStore.setState({ index: s.index + 1, time: audio.currentTime, duration: audio.duration || incoming.duration || 0 });
+      if (!incoming.duration) rememberDuration(incoming.videoId, audio.duration);
       // the blend advances the track without a resolve — the previous song's
       // lyrics must go with it
       fetchLyrics(incoming);

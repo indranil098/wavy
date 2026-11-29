@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { useStore } from '../store';
 import { Icon } from './Icons';
-import guitarMark from '../assets/guitar.png';
+import logoMark from '../assets/logo.png';
 
 const items = [
   { id: 'home', label: 'Home', icon: 'home' },
@@ -23,7 +23,7 @@ export function Sidebar() {
     <nav className="sidebar">
       {/* standalone logo — the sidebar's top strip doubles as a drag surface */}
       <div className="side-logo">
-        <img className="logo-mark" src={guitarMark} alt="Wavy" draggable={false} />
+        <img className="logo-mark" src={logoMark} alt="Wavy" draggable={false} />
       </div>
       <div className="sidebar-top">
         {items.map((item) => (

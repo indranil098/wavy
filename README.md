@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./resources/icon.png" width="104" alt="Wavy" />
+
 # Wavy
 
 **A niche, professional YouTube Music desktop player — built like a native app, finished like a studio product.**

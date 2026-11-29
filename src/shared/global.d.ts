@@ -105,6 +105,7 @@ declare global {
         duration?: number;
         provider?: string;
       }): Promise<LyricLine[] | null>;
+      trackDurations(videoIds: string[]): Promise<Record<string, number>>;
       providers(): Promise<Array<{ id: string; name: string; wordLevel: boolean; note?: string }>>;
       authStatus(): Promise<{ authed: boolean; account: AuthAccount | null }>;
       authConnect(): Promise<{ authed: boolean; account: AuthAccount | null }>;

@@ -64,7 +64,7 @@ function SmartArt({ track, className }: { track: Track; className: string }) {
 
 // fallback only — the live line box is measured from the DOM (the rail's type
 // scale moves with the viewport), and the scroll anchor is computed from it
-const LINE_STEP = 64;
+const LINE_STEP = 80;
 
 function LyricsSourcePicker() {
   const providers = useStore((s) => s.providers);
@@ -146,21 +146,6 @@ function Lyrics() {
     return () => cancelAnimationFrame(raf);
   }, [isWord, activeIdx]);
 
-  // fit long lines like Apple Music — shrink font until the line fits
-  useLayoutEffect(() => {
-    const nodes = listRef.current?.querySelectorAll<HTMLDivElement>('.lyrics-line');
-    if (!nodes) return;
-    nodes.forEach((el) => {
-      el.style.fontSize = '';
-      const sw = el.scrollWidth;
-      const cw = el.clientWidth;
-      if (sw > cw && cw > 0) {
-        const f = Math.max(0.6, cw / sw);
-        el.style.fontSize = `calc(${getComputedStyle(el).fontSize} * ${f.toFixed(3)})`;
-      }
-    });
-  }, [lyrics, lyricsState]);
-
   // Measure once per lyric set: the rail's height decides where the anchor
   // line sits, and the step comes from the real CSS line box.
   const [metrics, setMetrics] = useState({ viewH: 0, step: LINE_STEP });
@@ -221,33 +206,133 @@ function Lyrics() {
               } as React.CSSProperties}
               onClick={() => synced && seek(Math.max(0, line.time - 0.15))}
             >
-              {isWord && line.words ? (
-                line.words.map((w, j) => {
-                  // the opening line reads fully before the song reaches it
-                  const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
-                  const active = i === activeIdx;
-                  return (
-                    <span
-                      key={j}
-                      className="kw"
-                      data-start={w.start}
-                      data-end={w.end}
-                      style={
-                        (past ? { '--p': '100%' } : active ? {} : { '--p': '0%' }) as React.CSSProperties
-                      }
-                    >
-                      {w.text}
-                    </span>
-                  );
-                })
-              ) : (
-                line.text
-              )}
+              <span className="lyrics-line-text">
+                {isWord && line.words ? (
+                  line.words.map((w, j) => {
+                    // the opening line reads fully before the song reaches it
+                    const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
+                    const active = i === activeIdx;
+                    return (
+                      <span
+                        key={j}
+                        className="kw"
+                        data-start={w.start}
+                        data-end={w.end}
+                        style={
+                          (past ? { '--p': '100%' } : active ? {} : { '--p': '0%' }) as React.CSSProperties
+                        }
+                      >
+                        {w.text}
+                      </span>
+                    );
+                  })
+                ) : (
+                  line.text
+                )}
+              </span>
             </div>
           );
         })}
       </div>
     </div>
+  );
+}
+
+/* ----------------------------------------------------------- mini lyrics */
+
+/**
+ * The line being sung, growing out of the top of the mini pill.
+ *
+ * Not a second surface: this band is a child of the pill, full-bleed inside
+ * it, so the bar itself wakes up — its top edge rises with the lyric and sinks
+ * back into itself when the line is done. A long instrumental lets it sleep and
+ * the next line wakes it again. Word-timed sources get the karaoke sweep from
+ * the same audio clock the full rail reads; line-timed ones just cross-fade.
+ */
+function MiniLyrics() {
+  const lyrics = useStore((s) => s.lyrics);
+  const lyricsState = useStore((s) => s.lyricsState);
+  const time = useStore((s) => s.time);
+  const lineRef = useRef<HTMLSpanElement>(null);
+  // the band measures its own line: one line of text opens it a little, two
+  // lines open it more, so a long line is never cut off mid-word
+  const [textH, setTextH] = useState(24);
+
+  const synced = lyricsState === 'ready' && lyrics.length > 0 && lyrics[0].time >= 0;
+
+  const idx = useMemo(() => {
+    if (!synced) return -1;
+    let found = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (lyrics[i].time <= time + 0.25) found = i;
+      else break;
+    }
+    return found;
+  }, [lyrics, time, synced]);
+
+  const line = idx >= 0 ? lyrics[idx] : null;
+  const words = line?.words?.length ? line.words : null;
+
+  // when this line stops being sung: the last word's real end, or an estimate
+  // for line-timed sources, which have no word clock to ask
+  const lineEnd = !line ? 0 : words ? words[words.length - 1].end / 1000 : line.time + 4.4;
+  const nextStart = idx >= 0 && lyrics[idx + 1] ? lyrics[idx + 1].time : Number.POSITIVE_INFINITY;
+  const awake = !!line && (time <= lineEnd + 1.8 || nextStart - time <= 1.6);
+
+  useEffect(() => {
+    const el = lineRef.current;
+    if (!el) return;
+    const measure = () => setTextH(el.offsetHeight || 24);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [idx]);
+
+  useEffect(() => {
+    if (!words || !awake) return;
+    let raf = 0;
+    const tick = () => {
+      const t = audio.currentTime * 1000;
+      lineRef.current?.querySelectorAll<HTMLSpanElement>('.kw').forEach((sp) => {
+        const start = Number(sp.dataset.start);
+        const end = Number(sp.dataset.end);
+        const p = Math.min(1, Math.max(0, (t - start) / Math.max(1, end - start)));
+        sp.style.setProperty('--p', String((p * 100).toFixed(1)) + '%');
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [words, awake]);
+
+  return (
+    <motion.div
+      className="player-mini-lyrics"
+      initial={{ height: 0 }}
+      animate={{ height: awake ? textH + 24 : 0 }}
+      transition={{ type: 'spring', stiffness: 340, damping: 32, mass: 0.8 }}
+    >
+      {line ? (
+        <motion.span
+          key={idx}
+          className="player-mini-line"
+          initial={{ opacity: 0, y: 7 }}
+          animate={{ opacity: awake ? 1 : 0, y: 0 }}
+          transition={{ duration: 0.26, ease: [0.2, 1, 0.3, 1] }}
+        >
+          <span ref={lineRef} className="player-mini-line-text">
+            {words
+              ? words.map((w, j) => (
+                  <span key={j} className="kw" data-start={w.start} data-end={w.end}>
+                    {w.text}
+                  </span>
+                ))
+              : line.text}
+          </span>
+        </motion.span>
+      ) : null}
+    </motion.div>
   );
 }
 
@@ -766,6 +851,7 @@ export function Player() {
         animate={{ opacity: expanded ? 0 : 1, y: expanded ? 14 : 0, scale: expanded ? 0.94 : 1 }}
         transition={SPRING}
       >
+        {!expanded && <MiniLyrics />}
         <div className="player-mini-top">
           {!expanded && (
             <SmartArt track={track} className={`player-mini-art${playing ? ' is-spinning' : ''}`} />

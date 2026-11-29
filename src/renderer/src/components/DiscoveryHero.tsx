@@ -12,9 +12,9 @@ function dayLabel(): string {
 }
 
 /**
- * Daily Discovery hero: one wide, quiet stage for the account's Discover Mix.
- * It advances on its own so the row is easy to browse, but pauses the moment
- * a pointer or keyboard focus lands, and holds still for reduced motion.
+ * Daily Discovery: one wide stage for the account's Discover Mix. The wash,
+ * the edge blur and the copy all crossfade separately, so changing pick feels
+ * like the room changing light rather than a slide being swapped.
  */
 export function DiscoveryHero({ items, loading }: { items: FeedItem[]; loading?: boolean }) {
   const playFeedSong = useStore((s) => s.playFeedSong);
@@ -53,6 +53,7 @@ export function DiscoveryHero({ items, loading }: { items: FeedItem[]; loading?:
     if (isCurrent) toggle();
     else playFeedSong(item);
   };
+  const swap = reduced ? 0 : 0.55;
 
   return (
     <section className="discovery-section" aria-labelledby="daily-discovery-title" aria-busy={loading}>
@@ -82,20 +83,40 @@ export function DiscoveryHero({ items, loading }: { items: FeedItem[]; loading?:
       >
         <AnimatePresence initial={false}>
           <motion.div
+            key={`wash-${item.id}`}
+            className="discovery-wash"
+            style={{ backgroundImage: `url(${art})` }}
+            initial={{ opacity: 0, scale: 1.06 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 1.02 }}
+            transition={{ duration: reduced ? 0 : 0.9, ease: [0.22, 1, 0.36, 1] }}
+            aria-hidden="true"
+          />
+        </AnimatePresence>
+        <div className="discovery-scrim" />
+        <div className="discovery-progressive-blur" aria-hidden="true">
+          <span className="discovery-blur discovery-blur-top-1" />
+          <span className="discovery-blur discovery-blur-top-2" />
+          <span className="discovery-blur discovery-blur-top-3" />
+          <span className="discovery-blur discovery-blur-bottom-1" />
+          <span className="discovery-blur discovery-blur-bottom-2" />
+          <span className="discovery-blur discovery-blur-bottom-3" />
+        </div>
+
+        <AnimatePresence initial={false}>
+          <motion.div
             key={item.id}
             className="discovery-slide"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduced ? 0 : 0.32, ease: 'easeOut' }}
+            initial={{ opacity: 0, y: reduced ? 0 : 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: reduced ? 0 : -8 }}
+            transition={{ duration: swap, ease: [0.22, 1, 0.36, 1] }}
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
               openTrackMenu(feedTrack(item), anchorFromEvent(e));
             }}
           >
-            <div className="discovery-bg" style={{ backgroundImage: `url(${art})` }} />
-            <div className="discovery-scrim" />
             <div className="discovery-body">
               <button
                 type="button"

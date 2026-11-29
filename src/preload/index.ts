@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('wavy', {
     duration?: number;
     provider?: string;
   }) => ipcRenderer.invoke('wavy:lyrics', input),
+  trackDurations: (videoIds: string[]) => ipcRenderer.invoke('wavy:track-durations', videoIds),
   providers: () => ipcRenderer.invoke('wavy:providers'),
   authStatus: () => ipcRenderer.invoke('wavy:auth:status'),
   authConnect: () => ipcRenderer.invoke('wavy:auth:connect'),

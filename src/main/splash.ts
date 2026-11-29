@@ -56,21 +56,14 @@ function html(version: string): string {
   }
   .card.leaving { opacity: 0; transform: translateY(6px) scale(0.985); }
   @keyframes card-in { from { opacity: 0; transform: translateY(10px) scale(0.982); } }
+  /* the mark is its own app icon (glossy prismatic squircle), so the splash
+     shows it whole instead of boxing it into a second rounded tile */
   .mark {
-    position: relative; width: 78px; height: 78px; flex: 0 0 auto; display: grid; place-items: center;
-    border-radius: 20px; overflow: hidden;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    position: relative; width: 84px; height: 84px; flex: 0 0 auto; display: grid; place-items: center;
     animation: bob 4.6s ease-in-out infinite;
   }
-  .mark::after {
-    content: ''; position: absolute; inset: -40% -70%;
-    background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.09) 50%, transparent 58%);
-    animation: sheen 3.8s ease-in-out infinite;
-  }
-  .mark img { position: relative; z-index: 1; width: 62px; height: 62px; object-fit: contain; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5)); }
+  .mark img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.6)); }
   @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-  @keyframes sheen { 0%, 52% { transform: translateX(-45%); } 88%, 100% { transform: translateX(45%); } }
   .copy { flex: 1 1 auto; min-width: 0; }
   .brand { display: flex; align-items: baseline; gap: 8px; }
   .brand strong { font-size: 15.5px; font-weight: 650; letter-spacing: 0.01em; color: #eceaf2; }

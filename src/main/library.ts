@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Track } from '../shared/types';
 
+/**
+ * Shape of the video→song cache. Bump when the matching rules change, so maps
+ * built by an older, looser matcher are thrown away instead of being trusted.
+ */
+const AUDIO_CACHE_VERSION = 2;
+
 export interface LibraryData {
   recents: Track[];
   likes: Record<string, boolean>;
@@ -13,9 +19,29 @@ export interface LibraryData {
   session: { queue: Track[]; index: number } | null;
   /** app settings persisted here so they follow the library file */
   settings: { streamSource?: string };
+  /**
+   * Music-video id → the catalogue release Liked Music shows in its place.
+   *
+   * Kept here rather than resolved on every launch: finding the song behind a
+   * video is a search, and the answer does not change.
+   */
+  audioVersions?: Record<string, Track>;
+  /** video id → when it was last searched for a song version and none was found */
+  audioMisses?: Record<string, number>;
+  /** which matcher built the two maps above */
+  audioVersionsV?: number;
 }
 
-const EMPTY: LibraryData = { recents: [], likes: {}, likedTracks: [], session: null, settings: {} };
+const EMPTY: LibraryData = {
+  recents: [],
+  likes: {},
+  likedTracks: [],
+  session: null,
+  settings: {},
+  audioVersions: {},
+  audioMisses: {},
+  audioVersionsV: AUDIO_CACHE_VERSION
+};
 
 let data: LibraryData = { ...EMPTY };
 let saveTimer: NodeJS.Timeout | undefined;
@@ -49,6 +75,12 @@ function writeFile(): void {
   }
 }
 
+function requestSave(): void {
+  if (!holdTimer) holdTimer = setTimeout(writeFile, MAX_HOLD_MS);
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(writeFile, DEBOUNCE_MS);
+}
+
 export function flushLibrary(): void {
   if (saveTimer || holdTimer) writeFile();
 }
@@ -70,10 +102,14 @@ export function loadLibrary(): LibraryData {
         return true;
       })
       .slice(0, 500);
+    const cacheCurrent = parsed.audioVersionsV === AUDIO_CACHE_VERSION;
     data = {
       recents,
       likes,
       likedTracks,
+      audioVersions: cacheCurrent && parsed.audioVersions && typeof parsed.audioVersions === 'object' ? parsed.audioVersions : {},
+      audioMisses: cacheCurrent && parsed.audioMisses && typeof parsed.audioMisses === 'object' ? parsed.audioMisses : {},
+      audioVersionsV: AUDIO_CACHE_VERSION,
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
       session:
         parsed.session?.queue?.length
@@ -100,8 +136,41 @@ export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
       ? { queue: patch.session.queue, index: Math.max(0, patch.session.index ?? 0) }
       : null;
   }
-  if (!holdTimer) holdTimer = setTimeout(writeFile, MAX_HOLD_MS);
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(writeFile, DEBOUNCE_MS);
+  requestSave();
   return data;
+}
+
+/** Remembers which song a liked music video is shown as. */
+export function setAudioVersion(videoId: string, track: Track): void {
+  if (!videoId || !track?.videoId) return;
+  data.audioVersions = { ...data.audioVersions, [videoId]: track };
+  requestSave();
+}
+
+/** How long "this video has no song" is trusted before it is asked again. */
+const AUDIO_MISS_DAYS = 21;
+
+/** Whether this video was already searched for a song and none was found. */
+export function audioMissIsFresh(videoId: string, now = Date.now()): boolean {
+  const at = data.audioMisses?.[videoId];
+  return typeof at === 'number' && now - at < AUDIO_MISS_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/** Remembers that no song version of this video turned up. */
+export function rememberAudioMiss(videoId: string, now = Date.now()): void {
+  if (!videoId) return;
+  const misses = { ...data.audioMisses, [videoId]: now };
+  // bounded: these are only useful for the likes currently in the library
+  const entries = Object.entries(misses).sort((a, b) => b[1] - a[1]).slice(0, 400);
+  data.audioMisses = Object.fromEntries(entries);
+  requestSave();
+}
+
+/** Drops that mapping — the like it described is gone. */
+export function forgetAudioVersion(videoId: string): void {
+  if (!videoId || !data.audioVersions?.[videoId]) return;
+  const next = { ...data.audioVersions };
+  delete next[videoId];
+  data.audioVersions = next;
+  requestSave();
 }

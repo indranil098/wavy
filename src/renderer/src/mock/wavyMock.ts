@@ -4,7 +4,7 @@
  * `resolve` returns null so pressing play shows the error state, which is
  * enough for UI/design work in a plain browser.
  */
-import type { Track } from '../../../shared/types';
+import type { LyricLine, Track } from '../../../shared/types';
 
 const PAIRS: Array<[string, string]> = [
   ['#ff5e62', '#ff9966'],
@@ -111,6 +111,64 @@ const MOODS = [
   ['Monsoon', 'mood-monsoon']
 ] as const;
 
+function release(i: number) {
+  const t = all[i];
+  return {
+    id: `album-${i}`,
+    kind: 'album' as const,
+    title: t.album ?? 'Album',
+    subtitle: t.author,
+    thumb: t.thumb,
+    author: t.author
+  };
+}
+
+function artistCard(i: number) {
+  const t = all[i];
+  return {
+    id: `artist-${i}`,
+    kind: 'artist' as const,
+    shape: 'circle' as const,
+    title: t.author,
+    subtitle: 'Artist',
+    thumb: t.thumb,
+    author: t.author
+  };
+}
+
+const LYRIC_LINES = [
+  'City lights bleed through the blinds',
+  'I keep your voice on the dashboard',
+  'Every exit sign says your name',
+  'And the radio plays it back',
+  'We were driving with the windows down',
+  'Chasing static through the dark',
+  'If the morning finds us here',
+  'I will learn the long way home',
+  'Hold the wheel and hold the line',
+  'Nothing else has ever felt this far',
+  'So keep the headlights on the road',
+  'And let the night decide the rest'
+];
+
+/** Word-timed fixture: each line is split evenly across its own words. */
+function mockLyrics(): LyricLine[] {
+  return LYRIC_LINES.map((text, i) => {
+    const at = 9 + i * 4.2 + (i >= 4 ? 9 : 0);
+    const parts = text.split(' ');
+    const step = 3.8 / parts.length;
+    return {
+      time: at,
+      text,
+      words: parts.map((w, j) => ({
+        text: j === parts.length - 1 ? w : w + ' ',
+        start: Math.round((at + j * step) * 1000),
+        end: Math.round((at + (j + 1) * step) * 1000)
+      }))
+    };
+  });
+}
+
 const FEED = [
   shelf('Listen again', 0, 20),
   {
@@ -118,8 +176,9 @@ const FEED = [
     items: [discoverMix, ...shelf('', 4, 8).items]
   },
   shelf('Made for you', 8, 10),
-  shelf('New releases', 12, 8),
-  shelf('Start radio', 16, 6, 'circle')
+  { title: 'New releases', items: [12, 13, 14, 15, 16, 17].map(release) },
+  shelf('Start radio', 16, 6, 'circle'),
+  { title: 'Artists for you', items: [3, 7, 11, 19].map(artistCard) }
 ];
 
 function searchItem(t: Track, kind: 'song' | 'album' | 'artist' | 'playlist') {
@@ -231,7 +290,7 @@ export function installMockWavy(): void {
       return null;
     },
     async lyrics() {
-      return null;
+      return mockLyrics();
     },
     async providers() {
       return [{ id: 'mock', name: 'Mock', wordLevel: false, note: 'browser harness' }];

@@ -1,25 +1,16 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { daySeed, seededShuffle, type FeedSection } from '../../../shared/feed';
-import { trackToFeedItem } from '../../../shared/daily';
-import { DiscoveryHero } from './DiscoveryHero';
-import { RecentGrid } from './RecentGrid';
-import { MoodRail } from './MoodRail';
-import { Shelf } from './FeedShelf';
-import { ShelfSkeleton } from './ShelfSkeleton';
+import { Icon } from './Icons';
+import { TopPicksShelf } from './feed/TopPicks';
+import { MoodGridPage, MoodShelf, useMoodOpener } from './feed/Moods';
+import { RecentsShelf } from './feed/Recents';
+import { ShelfBlock, ShelfSkeleton } from './feed/Shelf';
 
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 5) return 'Late night waves.';
-  if (h < 12) return 'Good morning.';
-  if (h < 18) return 'Good afternoon.';
-  return 'Good evening.';
-}
-
-/** The generic feed repeats these — Home renders its own version, once. */
-const REPEATED_SHELVES = /^(listen again|your daily discover|listen together)$/i;
-
+/**
+ * Home is BitChord's listen-now feed, ported: a title, the sign-in prompt,
+ * Top Picks, Find your mood, Recents, then every shelf YouTube Music returned
+ * for the account. The feed pages in as it is scrolled, a page at a time.
+ */
 export function Home() {
   const homeFeed = useStore((s) => s.homeFeed);
   const homeState = useStore((s) => s.homeState);
@@ -29,15 +20,17 @@ export function Home() {
   const loadMoreFeed = useStore((s) => s.loadMoreFeed);
   const recents = useStore((s) => s.recents);
   const auth = useStore((s) => s.auth);
+  const setAuth = useStore((s) => s.setAuth);
   const hydrated = useStore((s) => s.hydrated);
   const dailyDiscovery = useStore((s) => s.dailyDiscovery);
-  const dailyState = useStore((s) => s.dailyState);
   const loadDailyDiscovery = useStore((s) => s.loadDailyDiscovery);
   const loadMoods = useStore((s) => s.loadMoods);
   const error = useStore((s) => s.error);
   const refreshHome = useStore((s) => s.refreshHome);
   const setView = useStore((s) => s.setView);
-  const goToSearch = () => setView('search');
+  const { openMood, pending: pendingMood, note: moodNote } = useMoodOpener();
+  const [moodsOpen, setMoodsOpen] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
 
   // Daily Discovery is ready before the feed when the listener has history;
@@ -65,42 +58,52 @@ export function Home() {
     return () => observer.disconnect();
   }, [feedHasMore, feedLoadingMore, feedMoreError, loadMoreFeed, homeFeed.length]);
 
-  // Listen again is the account's own shelf, shuffled on a daily seed so it
-  // feels different from Recent without reshuffling on every render.
-  const listenAgain = useMemo(() => {
-    const section = homeFeed.find((s) => /^listen again$/i.test(s.title.trim()));
-    const fromFeed = section?.items.filter((item) => item.kind === 'song') ?? [];
-    const fallback = recents.map(trackToFeedItem);
-    // Never trade the account's shelf for local history: keep every song it
-    // gave us, then top up a short shelf with the device's own recents.
-    const base = fromFeed.length ? fromFeed : fallback;
-    const shuffled = seededShuffle(base, daySeed());
-    if (!fromFeed.length || fromFeed.length >= 6) return shuffled.slice(0, 20);
-    const seen = new Set(shuffled.map((item) => item.id));
-    const fill = seededShuffle(fallback.filter((item) => !seen.has(item.id)), daySeed() + 1);
-    return [...shuffled, ...fill].slice(0, 20);
-  }, [homeFeed, recents]);
+  const connect = useCallback(async () => {
+    setConnecting(true);
+    try {
+      const result = await window.wavy.authConnect();
+      setAuth(result);
+    } catch {
+      /* the banner just stays; the account page reports the failure properly */
+    } finally {
+      setConnecting(false);
+    }
+  }, [setAuth]);
 
-  const genericShelves = homeFeed.filter((section) => !REPEATED_SHELVES.test(section.title.trim()));
-  const listenAgainSection: FeedSection | null = listenAgain.length
-    ? { title: 'Listen again', items: listenAgain }
-    : null;
+  const openMoods = useCallback(() => {
+    setMoodsOpen(true);
+    document.querySelector('.view')?.scrollTo({ top: 0 });
+  }, []);
+
+  if (moodsOpen) {
+    return (
+      <div className="page hf-page">
+        <MoodGridPage onBack={() => setMoodsOpen(false)} openMood={openMood} pending={pendingMood} />
+      </div>
+    );
+  }
+
+  const shelves = homeFeed.filter((section) => section.items.length > 0);
 
   return (
-    <div className="page home-page">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: 'spring', damping: 24, stiffness: 320 }}
-      >
-        <h1 className="hero-title">{greeting()}</h1>
-        <p className="hero-sub">
-          {auth.authed ? `Signed in${auth.account?.name ? ` as ${auth.account.name}` : ''}` : 'What are you listening to?'}
-        </p>
-      </motion.div>
+    <div className="page hf-page">
+      <h1 className="hf-title">Home</h1>
+
+      {!auth.authed && (
+        <div className="hf-signin">
+          <div className="hf-signin-card">
+            <h2 className="hf-signin-title">Sign in to YouTube Music</h2>
+            <p className="hf-signin-sub">Your mixes, recents and library follow you across devices.</p>
+            <button className="hf-signin-btn" onClick={() => void connect()} disabled={connecting}>
+              <Icon name="person" size={16} />
+              {connecting ? 'Opening…' : 'Sign in with Google'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && (
-        <div className="home-error" role="alert">
+        <div className="hf-note" role="alert">
           <span>Something broke: {error}</span>
           <button className="ghost-btn" onClick={refreshHome}>
             Retry
@@ -108,21 +111,27 @@ export function Home() {
         </div>
       )}
 
-      <DiscoveryHero items={dailyDiscovery} loading={dailyState === 'loading'} />
-      <RecentGrid />
-      <MoodRail />
-      {listenAgainSection && <Shelf section={listenAgainSection} />}
+      {moodNote ? <div className="hf-note">{moodNote}</div> : null}
 
-      {homeState === 'loading' && <div className="hint">Loading your feed…</div>}
+      <TopPicksShelf onOpenMood={openMood} />
+      <MoodShelf onShowAll={openMoods} openMood={openMood} pending={pendingMood} />
+      <RecentsShelf />
 
-      {genericShelves.map((section, i) => (
-        <Shelf key={`${section.title}-${i}`} section={section} />
+      {homeState === 'loading' && !shelves.length ? (
+        <>
+          <ShelfSkeleton />
+          <ShelfSkeleton />
+        </>
+      ) : null}
+
+      {shelves.map((section, i) => (
+        <ShelfBlock key={`${section.title}-${i}`} section={section} />
       ))}
 
-      <div ref={sentinel} aria-hidden="true" />
+      <div ref={sentinel} className="hf-sentinel" aria-hidden="true" />
       {feedLoadingMore && <ShelfSkeleton />}
       {feedMoreError && (
-        <div className="home-error" role="alert">
+        <div className="hf-note" role="alert">
           <span>Couldn't load the next shelves.</span>
           <button className="ghost-btn" onClick={loadMoreFeed}>
             Try again
@@ -131,14 +140,11 @@ export function Home() {
       )}
 
       {homeState === 'ready' && homeFeed.length === 0 && recents.length === 0 && dailyDiscovery.length === 0 && (
-        <div className="home-hints">
-          <div className="hint-card">
-            <span className="hint-kbd">▸</span>
-            <p>Your YouTube Music feed lands here — quick picks, listen again and your mixes.</p>
-            <button className="ghost-btn" onClick={goToSearch}>
-              Search something
-            </button>
-          </div>
+        <div className="hf-empty">
+          <p>Your YouTube Music feed lands here — quick picks, listen again and your mixes.</p>
+          <button className="ghost-btn" onClick={() => setView('search')}>
+            Search something
+          </button>
         </div>
       )}
     </div>

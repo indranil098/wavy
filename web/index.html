@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="solid" data-tone="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="site-kind" content="software">
+<title>Wavy — a desktop music player for YouTube Music</title>
+<meta name="description" content="Wavy plays your YouTube Music library in a desktop app with an editable queue, synced lyrics and AutoMix. Free and open source for Windows, macOS and Linux.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Wavy — a desktop music player for YouTube Music">
+<meta property="og:description" content="A real queue, synced lyrics and beat-grid AutoMix in a first-party desktop player. Free and open source for Windows, macOS and Linux.">
+<meta property="og:image" content="assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Wavy — the desktop music player for YouTube Music">
+<meta property="og:site_name" content="Wavy">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Wavy — a desktop music player for YouTube Music">
+<meta name="twitter:description" content="A real queue, synced lyrics and beat-grid AutoMix in a first-party desktop player.">
+<meta name="twitter:image" content="assets/share.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/moments/word-highlight/moment.css">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add("m-enter");setTimeout(function(){document.documentElement.classList.add("m-enter-done")},700);</script>
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <a class="nav__logo" href="#top">
+      <img class="nav__logo-img" src="assets/wavy-mark.png" alt="" width="30" height="30">
+      <span>Wavy</span>
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <a class="nav__link" href="#player">Player</a>
+      <a class="nav__link" href="#automix">AutoMix</a>
+      <a class="nav__link" href="#library">Library</a>
+      <a class="nav__link" href="#questions">Questions</a>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero hero--split" id="top" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Free and open source · Windows, macOS and Linux</p>
+        <h1 id="hero-h">Desktop music player for YouTube Music</h1>
+        <p class="hero__lead">Wavy plays your YouTube Music library in a desktop app with a real queue, synced lyrics and AutoMix. It is not a webview.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+          <a class="btn btn--secondary" href="#automix">See AutoMix</a>
+        </div>
+        <dl class="hero-facts">
+          <div><dt>Library</dt><dd>YouTube Music</dd></div>
+          <div><dt>AutoMix</dt><dd>Phase-locked</dd></div>
+          <div><dt>Formats</dt><dd>Lossless on Premium</dd></div>
+        </dl>
+      </div>
+      <div class="hero__media span-6 start-7">
+        <div class="player" role="img" aria-label="The Wavy full player showing Violet Hours by Mira Vale, with playback controls, a beat-grid AutoMix card and album artwork.">
+          <div class="player__art">
+            <img src="assets/img/photo-f134047229-960.webp" srcset="assets/img/photo-f134047229-500.webp 500w, assets/img/photo-f134047229-960.webp 960w" sizes="(max-width: 1023px) 100vw, 628px" width="960" height="640" alt="A worn hollow-body electric guitar against a dark plaid cloth" fetchpriority="high" decoding="async" data-source="stand-in" data-subject="stand-in">
+            <div class="player__artbar">
+              <span class="player__badge"><span class="player__pulse" aria-hidden="true"></span>Now playing</span>
+              <span class="player__artmeta">Wavy · desktop</span>
+            </div>
+            <div class="player-float"><span class="player-float__dot" aria-hidden="true"></span><span>AutoMix</span><b>next in 0:24</b></div>
+            <div class="prblur prblur--bottom" aria-hidden="true">
+              <i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i>
+            </div>
+          </div>
+          <div class="player__panel">
+            <div class="player__meta">
+              <div>
+                <p class="player__eyebrow">Low Tide · 2026</p>
+                <p class="player__title">Violet Hours</p>
+                <p class="player__artist">Mira Vale</p>
+              </div>
+              <span class="player__tag">AutoMix</span>
+            </div>
+            <div class="player__progress">
+              <span class="player__time">1:12</span>
+              <span class="player__bar"><i></i></span>
+              <span class="player__time">3:48</span>
+            </div>
+            <div class="player__controls">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3l7 10h3M3 17h3l7-10h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 4l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z" fill="currentColor"/></svg>
+              <span class="player__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l9 6-9 6z" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3h4v4M21 3l-5 5M7 21H3v-4M3 21l5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="player__foot"><span>High quality</span><span>Queue · 12</span></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="player" aria-labelledby="player-h">
+    <div class="wrap">
+      <div class="grid player-head">
+        <div class="span-5">
+          <p class="sec-label"><span>01</span> The player</p>
+          <h2 id="player-h">The whole library, in one window.</h2>
+        </div>
+        <div class="span-6 start-7 player-head__copy">
+          <p>Home, search, playlists and the current queue share one desktop shell. Playback stays put while you browse.</p>
+          <a class="link" href="#features">See the queue controls</a>
+        </div>
+      </div>
+      <div class="app-shell" role="img" aria-label="The Wavy desktop window with a library sidebar, a Continue listening card, a live queue and the player bar.">
+        <div class="win">
+          <div class="win__bar">
+            <div class="win__left"><span class="win__lights"><i></i><i></i><i></i></span><span class="win__name">Wavy</span></div>
+            <div class="win__search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>Search songs, albums, artists</span><kbd>Ctrl K</kbd></div>
+            <div class="win__right"><span class="win__synced">Synced</span><span class="win__titlebar"><i></i><i></i><i></i></span></div>
+          </div>
+          <div class="app-body">
+            <aside class="app-side">
+              <div class="side-brand"><img src="assets/wavy-mark.png" alt="" width="19" height="19"><span>Wavy</span><small>0.4.1</small></div>
+              <div class="side-nav">
+                <span class="side-row is-active"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7l5.5-4 5.5 4v6.5h-4v-4h-3v4h-4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>Home</span>
+                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10.2 10.2L14 14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>Search</span>
+                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h4v4h-4zM9.5 3.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>Library</span>
+                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>Settings</span>
+              </div>
+              <p class="side-label">Playlists <span>4</span></p>
+              <div class="side-pl">
+                <span class="side-pl__row"><span class="side-thumb side-thumb--heart">♥</span>Liked songs<small>214</small></span>
+                <span class="side-pl__row"><span class="side-thumb side-thumb--one"></span>Low Tide<small>8</small></span>
+                <span class="side-pl__row"><span class="side-thumb side-thumb--two"></span>Late Shift<small>18</small></span>
+                <span class="side-pl__row"><span class="side-thumb side-thumb--three"></span>Morning Static<small>24</small></span>
+              </div>
+              <div class="side-foot"><span class="side-avatar">M</span><span class="side-who"><b>Mira Vale</b><small>Premium</small></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4M2.5 5.5h11M4 5.5v8h8v-8M6.5 8h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            </aside>
+            <div class="app-main">
+              <div class="app-top">
+                <div><p class="app-kicker">Home</p><p class="app-greet">Good evening.</p></div>
+                <div class="app-top__actions"><span class="app-chip">Session restored</span><span class="app-avatar">M</span></div>
+              </div>
+              <div class="app-content">
+                <div class="app-left">
+                  <div class="continue">
+                    <div class="continue__art"><img src="assets/img/photo-f56260127-500.webp" srcset="assets/img/photo-f56260127-500.webp 500w, assets/img/photo-f56260127-960.webp 960w" sizes="132px" width="500" height="500" alt="A black vinyl record with a yellow centre label on a white ground" loading="lazy" decoding="async" data-source="stand-in" data-subject="stand-in"></div>
+                    <div class="continue__copy"><p class="app-kicker">Continue listening</p><p class="continue__title">Low Tide</p><p class="continue__meta">Mira Vale · 8 tracks</p><span class="continue__bar"><i></i></span><span class="continue__times"><span>1:12 / 3:48</span><span>31 min</span></span></div>
+                    <span class="continue__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
+                  </div>
+                  <div class="shelf">
+                    <div class="shelf__head"><span>From your library</span><span>See all</span></div>
+                    <div class="shelf__row">
+                      <span class="shelf-card"><span class="shelf-art shelf-art--blue">LT</span><b>Low Tide</b><small>Playlist</small></span>
+                      <span class="shelf-card"><span class="shelf-art shelf-art--slate">AS</span><b>After Static</b><small>Album</small></span>
+                      <span class="shelf-card"><span class="shelf-art shelf-art--cream">MS</span><b>Morning Static</b><small>Mix</small></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="upnext">
+                  <div class="upnext__head"><span>Up next</span><span>AutoMix on</span></div>
+                  <div class="queue-row is-current"><span class="queue-index">1</span><span class="queue-art queue-art--one"></span><span class="queue-copy"><b>Violet Hours</b><small>Mira Vale</small></span><span class="queue-time">3:48</span></div>
+                  <div class="queue-row"><span class="queue-index">2</span><span class="queue-art queue-art--two"></span><span class="queue-copy"><b>Static Bloom</b><small>Nova Grey</small></span><span class="queue-time">4:12</span></div>
+                  <div class="queue-row"><span class="queue-index">3</span><span class="queue-art queue-art--three"></span><span class="queue-copy"><b>Night Bus</b><small>Harbor Line</small></span><span class="queue-time">3:21</span></div>
+                  <div class="queue-row"><span class="queue-index">4</span><span class="queue-art queue-art--four"></span><span class="queue-copy"><b>Afterglow</b><small>Mira Vale</small></span><span class="queue-time">4:05</span></div>
+                  <div class="upnext__foot"><span>Drag to reorder</span><span>4 more</span></div>
+                </div>
+              </div>
+              <div class="app-playerbar">
+                <div class="bar-track"><span class="bar-thumb"><img src="assets/img/photo-f56260127-500.webp" alt="" width="500" height="500" loading="lazy" decoding="async"></span><span class="bar-copy"><b>Violet Hours</b><small>Mira Vale · Low Tide</small></span></div>
+                <div class="bar-controls"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l4 6h2M2 11l4-6h2M11 4l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M12 4l-6 4 6 4z" fill="currentColor"/></svg><span class="bar-play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z" fill="currentColor"/></svg></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M4 4l6 4-6 4z" fill="currentColor"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V9h4M13 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                <div class="bar-right"><span class="bar-progress"><i></i></span><span class="bar-time">1:12 / 3:48</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h2l3-3v10L4 10H2zM10 6l4 4M14 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section automix-section" id="automix" aria-labelledby="automix-h">
+    <div class="wrap"><div class="grid split">
+      <div class="span-5 split__copy">
+        <p class="sec-label"><span>02</span> AutoMix</p>
+        <h2 id="automix-h">Transitions on the beat, not at the file edge.</h2>
+        <p class="split__lead">AutoMix reads the beat, bar and phrase grids of both tracks, then blends them on the audio clock. Crossfade length and style are yours.</p>
+        <div class="am-facts">
+          <div><b>Phase-locked decks</b><span>Both tracks stay on one grid.</span></div>
+          <div><b>Equal-power blends</b><span>No dip through the crossfade.</span></div>
+          <div><b>Bass swaps</b><span>The low end changes on the bar.</span></div>
+        </div>
+      </div>
+      <div class="span-6 start-7 automix-visual">
+        <div class="automix" data-m-loop>
+          <div class="am__head"><span class="am__label"><span class="am__dot" aria-hidden="true"></span>AutoMix live</span><span class="am__grid">4/4 · 8 bar blend</span></div>
+          <div class="am__decks">
+            <div class="am__deck">
+              <div class="am__deck-top"><span>Deck A</span><span>92 BPM</span></div>
+              <p class="am__deck-title">Violet Hours</p>
+              <p class="am__deck-artist">Mira Vale · 8A</p>
+              <span class="am__deck-bar"><i style="--w:62%"></i></span>
+            </div>
+            <div class="am__cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="am__deck am__deck--b">
+              <div class="am__deck-top"><span>Deck B</span><span>124 BPM</span></div>
+              <p class="am__deck-title">Static Bloom</p>
+              <p class="am__deck-artist">Nova Grey · 9A</p>
+              <span class="am__deck-bar"><i style="--w:38%"></i></span>
+            </div>
+          </div>
+          <div class="am__wave">
+            <div class="am__wave-labels"><span>0:00</span><span>0:08</span><span>0:16</span><span>0:24</span></div>
+            <svg class="am__wave-svg" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true">
+              <path class="am__wave-ghost" d="M0 78 L10 78 L10 58 L20 58 L20 92 L30 92 L30 44 L40 44 L40 104 L50 104 L50 66 L60 66 L60 88 L70 88 L70 38 L80 38 L80 110 L90 110 L90 54 L100 54 L100 96 L110 96 L110 62 L120 62 L120 84 L130 84 L130 46 L140 46 L140 102 L150 102 L150 58 L160 58 L160 90 L170 90 L170 36 L180 36 L180 114 L190 114 L190 52 L200 52 L200 98 L210 98 L210 70 L220 70 L220 82 L230 82 L230 42 L240 42 L240 108 L250 108 L250 60 L260 60 L260 92 L270 92 L270 48 L280 48 L280 100 L290 100 L290 64 L300 64 L300 86 L310 86 L310 40 L320 40 L320 110 L330 110 L330 56 L340 56 L340 94 L350 94 L350 68 L360 68 L360 82 L370 82 L370 44 L380 44 L380 104 L390 104 L390 58 L400 58 L400 90 L410 90 L410 34 L420 34 L420 116 L430 116 L430 52 L440 52 L440 98 L450 98 L450 62 L460 62 L460 88 L470 88 L470 46 L480 46 L480 102 L490 102 L490 60 L500 60 L500 92 L510 92 L510 50 L520 50 L520 104 L530 104 L530 66 L540 66 L540 86 L550 86 L550 42 L560 42 L560 108 L570 108 L570 56 L580 56 L580 96 L590 96 L590 64 L600 64 L600 78"/>
+              <path class="am__wave-top" d="M0 78 L10 78 L10 62 L20 62 L20 90 L30 90 L30 50 L40 50 L40 108 L50 108 L50 70 L60 70 L60 86 L70 86 L70 44 L80 44 L80 112 L90 112 L90 58 L100 58 L100 96 L110 96 L110 66 L120 66 L120 82 L130 82 L130 50 L140 50 L140 104 L150 104 L150 60 L160 60 L160 88 L170 88 L170 40 L180 40 L180 112 L190 112 L190 56 L200 56 L200 100 L210 100 L210 72 L220 72 L220 84 L230 84 L230 48 L240 48 L240 108 L250 108 L250 64 L260 64 L260 94 L270 94 L270 52 L280 52 L280 104 L290 104 L290 66 L300 66 L300 88 L310 88 L310 44 L320 44 L320 114 L330 114 L330 60 L340 60 L340 96 L350 96 L350 70 L360 70 L360 84 L370 84 L370 48 L380 48 L380 106 L390 106 L390 62 L400 62 L400 92 L410 92 L410 38 L420 38 L420 118 L430 118 L430 56 L440 56 L440 100 L450 100 L450 66 L460 66 L460 90 L470 90 L470 50 L480 50 L480 104 L490 104 L490 62 L500 62 L500 94 L510 94 L510 54 L520 54 L520 108 L530 108 L530 70 L540 70 L540 88 L550 88 L550 46 L560 46 L560 110 L570 110 L570 60 L580 60 L580 98 L590 98 L590 68 L600 68 L600 78"/>
+              <path class="am__wave-fill" d="M0 78 L10 78 L10 62 L20 62 L20 90 L30 90 L30 50 L40 50 L40 108 L50 108 L50 70 L60 70 L60 86 L70 86 L70 44 L80 44 L80 112 L90 112 L90 58 L100 58 L100 96 L110 96 L110 66 L120 66 L120 82 L130 82 L130 50 L140 50 L140 104 L150 104 L150 60 L160 60 L160 88 L170 88 L170 40 L180 40 L180 112 L190 112 L190 56 L200 56 L200 100 L210 100 L210 72 L220 72 L220 84 L230 84 L230 48 L240 48 L240 108 L250 108 L250 64 L260 64 L260 94 L270 94 L270 52 L280 52 L280 104 L290 104 L290 66 L300 66 L300 88 L310 88 L310 44 L320 44 L320 114 L330 114 L330 60 L340 60 L340 96 L350 96 L350 70 L360 70 L360 84 L370 84 L370 48 L380 48 L380 106 L390 106 L390 62 L400 62 L400 92 L410 92 L410 38 L420 38 L420 118 L430 118 L430 56 L440 56 L440 100 L450 100 L450 66 L460 66 L460 90 L470 90 L470 50 L480 50 L480 104 L490 104 L490 62 L500 62 L500 94 L510 94 L510 54 L520 54 L520 108 L530 108 L530 70 L540 70 L540 88 L550 88 L550 46 L560 46 L560 110 L570 110 L570 60 L580 60 L580 98 L590 98 L590 68 L600 68 L600 78"/>
+            </svg>
+            <span class="am__playhead"></span>
+            <span class="am__mix-point">Bass swap</span>
+          </div>
+          <div class="am__meters">
+            <div class="am__meter"><span>Phase lock</span><span class="am__status"><i></i>Aligned</span></div>
+            <div class="am__meter"><span>Blend</span><span>Equal power</span></div>
+            <div class="am__meter"><span>Next transition</span><span>at 3:24</span></div>
+          </div>
+          <div class="am__foot"><span>Crossfade 8 bars</span><span>Bass swap at bar 4</span><span>Signalsmith stretch</span></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section features-section" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="section-head features-head">
+        <p class="sec-label"><span>03</span> Inside the player</p>
+        <h2 id="features-h">Built for listening, not browsing.</h2>
+        <p>Queue, lyrics and search are one keystroke away.</p>
+      </div>
+      <div class="grid features">
+        <article class="card card--open feature span-4">
+          <h3>A queue you can drive</h3>
+          <p>Append, reorder or remove a track while the music keeps playing.</p>
+          <div class="panel feature-panel" aria-hidden="true">
+            <div class="fp-head"><span>Queue</span><span>5 tracks · 19 min</span></div>
+            <div class="fp-queue">
+              <div class="fp-queue__row is-playing"><span class="fp-grip">⋮⋮</span><span class="fp-num">1</span><span class="fp-name">Violet Hours<small>Mira Vale</small></span><span class="fp-dur">3:48</span></div>
+              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">2</span><span class="fp-name">Static Bloom<small>Nova Grey</small></span><span class="fp-dur">4:12</span></div>
+              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">3</span><span class="fp-name">Night Bus<small>Harbor Line</small></span><span class="fp-dur">3:21</span></div>
+              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">4</span><span class="fp-name">Afterglow<small>Mira Vale</small></span><span class="fp-dur">4:05</span></div>
+              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">5</span><span class="fp-name">Paper Moons<small>Mira Vale</small></span><span class="fp-dur">2:58</span></div>
+            </div>
+            <div class="fp-foot"><span>Drag to reorder</span><span>AutoMix · 0:24</span></div>
+          </div>
+        </article>
+        <article class="card card--open feature span-4">
+          <h3>Lyrics that keep time</h3>
+          <p>Syllable, word and line timing for the lyrics your account provides.</p>
+          <div class="panel feature-panel feature-lyrics" aria-hidden="true">
+            <div class="fp-head"><span>Lyrics</span><span>Synced</span></div>
+            <div class="lyric-stack">
+              <p class="lyric-line is-past">Streetlights folding into the rain</p>
+              <p class="lyric-line is-past">I kept the window down</p>
+              <p class="lyric-line is-now">Violet hours, hold the line</p>
+              <p class="lyric-line">Every signal turns to gold</p>
+              <p class="lyric-line is-next">And the night keeps time</p>
+            </div>
+            <div class="fp-foot"><span>Line 18 of 32</span><span>Word timing</span></div>
+          </div>
+        </article>
+        <article class="card card--open feature span-4">
+          <h3>Search, then play</h3>
+          <p>Songs, albums, artists and playlists from one field, without leaving the player.</p>
+          <div class="panel feature-panel feature-search" aria-hidden="true">
+            <div class="fp-head"><span>Search</span><span>Ctrl K</span></div>
+            <div class="fp-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>mira vale</span><i></i></div>
+            <div class="fp-results">
+              <div class="fp-result"><span class="fp-cover fp-cover--a">MV</span><span>Mira Vale<small>Artist</small></span><span>›</span></div>
+              <div class="fp-result"><span class="fp-cover fp-cover--b"></span><span>Violet Hours<small>Song · Low Tide</small></span><span>›</span></div>
+              <div class="fp-result"><span class="fp-cover fp-cover--c"></span><span>Low Tide<small>Album · 8 tracks</small></span><span>›</span></div>
+            </div>
+            <div class="fp-foot"><span>Top result</span><span>Enter to play</span></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse statement" id="under-the-hood" data-moment="word-highlight" aria-labelledby="hood-label" style="--h:1">
+    <div class="wrap">
+      <div class="stmt">
+        <p class="t-label" id="hood-label">Under the hood</p>
+        <p class="mo-wh__text">No webview. No iframe. Wavy renders the player, resolves the stream and runs its own <strong>playback graph</strong>, then mixes the next track in on the <strong>audio clock</strong>.</p>
+      </div>
+      <ol class="signal-path" aria-label="Signal path">
+        <li><span>01</span>Renderer</li>
+        <li><span>02</span>Provider</li>
+        <li><span>03</span>Playback graph</li>
+        <li><span>04</span>Audio output</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section chapter" id="library" aria-labelledby="library-h">
+    <div class="wrap">
+      <div class="grid chapter-head">
+        <div class="span-5">
+          <p class="sec-label"><span>04</span> Your library</p>
+          <h2 id="library-h">Playlists and likes stay in sync.</h2>
+        </div>
+        <div class="span-6 start-7 chapter-head__copy">
+          <p>Sign in with Google and your YouTube Music playlists open in the library. Likes work both ways, and Wavy restores your session when you reopen it.</p>
+          <a class="link" href="#questions">Read the FAQ</a>
+        </div>
+      </div>
+      <div class="libwin" role="img" aria-label="The Wavy library showing a playlist called Late Shift, a sleeve of a vintage synthesizer and four synced tracks.">
+        <div class="libwin__bar"><span class="libwin__left"><span class="win__lights"><i></i><i></i><i></i></span>Wavy / Library</span><span class="libwin__right"><span>Signed in with Google</span><span class="libwin__sync">Synced</span></span></div>
+        <div class="libwin__body">
+          <aside class="librail">
+            <p class="liblabel">Your library</p>
+            <span class="librail__row is-active"><span>Liked songs</span><small>214</small></span>
+            <span class="librail__row"><span>Low Tide</span><small>8</small></span>
+            <span class="librail__row"><span>Late Shift</span><small>18</small></span>
+            <span class="librail__row"><span>Morning Static</span><small>24</small></span>
+            <p class="liblabel liblabel--second">Playlists</p>
+            <span class="librail__row"><span>After Static</span><small>12</small></span>
+            <span class="librail__row"><span>Night Bus</span><small>9</small></span>
+            <span class="librail__row"><span>Slow Signals</span><small>31</small></span>
+          </aside>
+          <div class="libmain">
+            <div class="libhead">
+              <div class="libcover"><img src="assets/img/photo-f52248608-500.webp" srcset="assets/img/photo-f52248608-500.webp 500w, assets/img/photo-f52248608-960.webp 960w" sizes="96px" width="500" height="322" alt="A vintage analogue synthesizer with a white keyboard, cropped to its left panel" loading="lazy" decoding="async" data-source="stand-in" data-subject="stand-in"></div>
+              <div class="libhead__copy"><p class="liblabel">Playlist · synced</p><p class="libtitle">Late Shift</p><p class="libmeta">18 tracks · 1 hr 12 min · updated just now</p></div>
+              <span class="libplay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
+            </div>
+            <div class="librows">
+              <div class="librow is-current"><span class="librow__num">1</span><span class="librow__name">Violet Hours<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♥</span><span class="librow__time">3:48</span></div>
+              <div class="librow"><span class="librow__num">2</span><span class="librow__name">Static Bloom<small>Nova Grey</small></span><span class="librow__album">After Static</span><span class="librow__like">♡</span><span class="librow__time">4:12</span></div>
+              <div class="librow"><span class="librow__num">3</span><span class="librow__name">Night Bus<small>Harbor Line</small></span><span class="librow__album">Night Bus</span><span class="librow__like">♥</span><span class="librow__time">3:21</span></div>
+              <div class="librow"><span class="librow__num">4</span><span class="librow__name">Afterglow<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♥</span><span class="librow__time">4:05</span></div>
+              <div class="librow"><span class="librow__num">5</span><span class="librow__name">Slow Signals<small>Harbor Line</small></span><span class="librow__album">Night Bus</span><span class="librow__like">♡</span><span class="librow__time">3:54</span></div>
+              <div class="librow"><span class="librow__num">6</span><span class="librow__name">Paper Moons<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♡</span><span class="librow__time">2:58</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="chapter-facts">
+        <div><b>Two-way likes</b><span>Like here, like on the web.</span></div>
+        <div><b>Google sign-in</b><span>No separate Wavy account.</span></div>
+        <div><b>Session restore</b><span>Pick up where you left off.</span></div>
+        <div><b>Lossless on Premium</b><span>The best stream your account allows.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section faq-section" id="questions" aria-labelledby="questions-h">
+    <div class="wrap"><div class="grid faq-grid">
+      <div class="span-4 faq-copy">
+        <p class="sec-label"><span>05</span> Questions</p>
+        <h2 id="questions-h">Questions, answered.</h2>
+        <p>Everything below is in the README or the source.</p>
+        <a class="link" href="https://github.com/indranil098/wavy#readme">Read the README</a>
+      </div>
+      <div class="faq span-7 start-6">
+        <div class="faq__item"><h3>Is Wavy an official YouTube Music app?</h3><p>No. Wavy is an independent, open-source desktop client. YouTube Music is a trademark of Google LLC; Wavy is not affiliated with or endorsed by Google.</p></div>
+        <div class="faq__item"><h3>Do I need YouTube Premium?</h3><p>Not to use Wavy. Premium accounts unlock the higher-quality and lossless formats, and Wavy plays the best stream your account allows.</p></div>
+        <div class="faq__item"><h3>Can I use a USB DAC?</h3><p>Yes. Settings lists built-in, USB DAC and Bluetooth outputs, and Direct removes Wavy's EQ and sweeps. Bit-perfect exclusive access needs a native WASAPI/ASIO engine, so Wavy calls its cleanest path Direct, not bit-perfect.</p></div>
+        <div class="faq__item"><h3>Which platforms does it run on?</h3><p>Windows, macOS and Linux, installed from GitHub Releases. Builds check for updates on launch and apply them when you restart or close the app.</p></div>
+        <div class="faq__item"><h3>Is Wavy free?</h3><p>Yes. It is free and open source under AGPL-3.0-only. Read the source, build it yourself, or install the latest release.</p></div>
+        <div class="faq__item"><h3>Does my library stay in sync?</h3><p>Wavy signs in to your YouTube Music account. Playlists and likes come from that account, likes work both ways, and your last session is restored when you reopen the app.</p></div>
+      </div>
+    </div></div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="download" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head close-head">
+        <p class="t-label">Get Wavy</p>
+        <h2 id="close-h">The desktop player for YouTube Music.</h2>
+        <p>Free and open source. Windows, macOS and Linux.</p>
+      </div>
+      <a class="btn btn--primary btn--xl" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+      <p class="close__word" aria-hidden="true">Wavy</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 footer-company">
+          <a class="footer__mark" href="#top" aria-label="Wavy, back to top"><img src="assets/wavy-mark.png" alt="" width="28" height="28"></a>
+          <p class="footer__lede">A first-party desktop player for YouTube Music.</p>
+          <div class="socials"><a href="https://github.com/indranil098/wavy" aria-label="Wavy on GitHub"><img src="assets/icons/github.svg" alt="" width="16" height="16"></a></div>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#player">Player</a></li><li><a href="#automix">AutoMix</a></li><li><a href="#library">Library</a></li><li><a href="#questions">Questions</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/indranil098/wavy">GitHub</a></li><li><a href="https://github.com/indranil098/wavy/releases">Releases</a></li><li><a href="https://github.com/indranil098/wavy/blob/main/LICENSE">Licence</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Install</h3><ul><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/windows.svg" alt="" width="14" height="14">Windows</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/apple.svg" alt="" width="14" height="14">macOS</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/linux-tux.svg" alt="" width="14" height="14">Linux</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="https://github.com/indranil098/wavy#readme">Read the README</a></li><li><a href="https://github.com/indranil098/wavy/issues">Report an issue</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>© 2026 Wavy · AGPL-3.0-only</span>
+        <span>YouTube Music is a trademark of Google LLC. Wavy is not affiliated with Google.</span>
+        <a class="credits" href="credits.html">Photographs via Wikimedia Commons</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+</body>
+</html>
