@@ -501,7 +501,13 @@ async function load(track: Track) {
     resumeAudio();
     restoreFrontMix();
     audio.src = `wavy-stream://s/${track.videoId}`;
-    await audio.play();
+    // a quality upgrade may reload the element from under this play(): the swap
+    // resumes from its own loadedmetadata handler, so an abort here is not a
+    // failed track — it must not reach the catch and strand the player
+    await audio.play().catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      throw err;
+    });
     useStore.setState({ loading: false, quality: info.quality });
 
     // remember in recents + persist the session (queue restore on next boot)
@@ -1417,32 +1423,110 @@ function settleUpgrade(): void {
   if (useStore.getState().qualityUpgrading) useStore.setState({ qualityUpgrading: false });
 }
 
+/** The track whose upgraded stream is currently opening on the idle deck. */
+let swapInFlight: string | null = null;
+
 /**
- * Re-open the running stream after the main process cached a better source
- * under the same id. Same position, same play state: the byte offset of the old
- * file is meaningless in the new container, so this is a time-based seek.
+ * Hand the running track over to the stream the main process just cached, on
+ * the idle deck.
+ *
+ * Reloading the front element would only ever work if the new file answers
+ * metadata and a seek. When it does not — a lossless host that hangs, a CDN that
+ * refuses the range — the element sits at readyState 0 while the quality chip
+ * claims the upgrade worked, and the music is simply gone with no error to
+ * explain it. So the upgraded stream is opened on the other deck at the same
+ * position, and only takes over once it can actually play. Until then the old
+ * stream keeps running, and if the new one never arrives nothing is lost.
  */
 function swapSource(videoId: string): void {
+  const state = useStore.getState();
+  if (state.queue[state.index]?.videoId !== videoId) return;
   const el = audio;
-  const at = el.currentTime;
-  const playing = !el.paused;
-  el.addEventListener(
-    'loadedmetadata',
-    () => {
-      if (Number.isFinite(at) && at > 0) {
-        try {
-          el.currentTime = at;
-        } catch {
-          /* the new file may not be seekable until a range lands */
-        }
-      }
-      if (playing) void el.play().catch(() => {});
-    },
-    { once: true }
-  );
+  // load() has not pointed the element at this track yet: the assignment below
+  // it will read the upgraded cache entry, so taking the element over now would
+  // only abort its pending play() and leave the track stopped
+  if (!el.currentSrc.includes(videoId)) return;
+  // a blend owns both decks — don't rip the incoming deck out from under it
+  if (autodjRef?.mixing || autodjRef?.holdOn) return;
+  if (swapInFlight) return;
+
+  const incoming = backDeck().el;
+  // loading counts as intent: a swap that lands between load()'s src assignment
+  // and its play() would otherwise read paused=true and never resume
+  const playing = !el.paused || state.playing || state.loading;
+  let settled = false;
+
+  function cleanup(): void {
+    swapInFlight = null;
+    incoming.removeEventListener('canplay', ready);
+    incoming.removeEventListener('error', abandon);
+    incoming.removeEventListener('seeked', cut);
+    clearTimeout(watchdog);
+  }
+
+  function abandon(): void {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    console.warn(`[wavy] upgrade swap did not start — keeping the current stream (${videoId})`);
+    incoming.pause();
+    incoming.removeAttribute('src');
+    incoming.load();
+  }
+
+  /** Flip at the outgoing deck's live position, so the cut never repeats audio. */
+  function cut(): void {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    const s = useStore.getState();
+    // the user moved on, or a blend started while the file was opening
+    if (s.queue[s.index]?.videoId !== videoId || autodjRef?.mixing) {
+      incoming.pause();
+      return;
+    }
+    const at = el.currentTime;
+    try {
+      incoming.currentTime = at;
+    } catch {
+      /* it clamps itself on the first range it already has */
+    }
+    incoming.playbackRate = 1;
+    // become the front deck, then stop the old one: isFront() must be false for
+    // the outgoing element before it pauses, or its pause event reads as the
+    // listener stopping the track
+    flipFront();
+    restoreFrontMix();
+    el.pause();
+    if (playing) void incoming.play().catch(() => {});
+    useStore.setState({ time: at, duration: incoming.duration || s.duration });
+  }
+
+  function seekAndCut(): void {
+    incoming.addEventListener('seeked', cut, { once: true });
+    // a seek into a byte range that is already buffered is instant; if the
+    // element decides to re-fetch, cut anyway rather than hold the old deck
+    setTimeout(cut, 900);
+    try {
+      incoming.currentTime = el.currentTime;
+    } catch {
+      /* nothing buffered to seek in */
+    }
+  }
+
+  function ready(): void {
+    if (settled) return;
+    incoming.removeEventListener('canplay', ready);
+    seekAndCut();
+  }
+
+  swapInFlight = videoId;
+  const watchdog = setTimeout(abandon, 8000);
+  incoming.addEventListener('canplay', ready, { once: true });
+  incoming.addEventListener('error', abandon, { once: true });
   // a distinct URL, or Chromium serves the bytes it already has for the id
-  el.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
-  el.load();
+  incoming.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
+  incoming.load();
 }
 
 // The main process may reroute a dead source mid-play — keep the quality chip
