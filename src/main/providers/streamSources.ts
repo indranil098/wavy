@@ -38,6 +38,8 @@ const MAX_DURATION_DELTA = 10;
  */
 const BREAKER_THRESHOLD = 2;
 const BREAKER_COOLDOWN_MS = 10 * 60 * 1000;
+/** a hung host is retried sooner: the origin may simply be restarting */
+const HANG_COOLDOWN_MS = 5 * 60 * 1000;
 
 interface Breaker {
   failures: number;
@@ -89,6 +91,32 @@ export function noteHostResult(url: string, status: number): void {
     b.failures = 0;
     b.openUntil = 0;
   }
+}
+
+/**
+ * Record a transport failure — timeout, reset, dead DNS.
+ *
+ * A host that completes the TLS handshake and then never sends a byte is worse
+ * than one answering 500: every lookup burns the whole timeout while the next
+ * source sits unused. A hang therefore opens the breaker on the first hit;
+ * ordinary errors still need two.
+ */
+export function noteHostFailure(url: string, hang = false): void {
+  const host = hostOf(url);
+  const b = breakerFor(host);
+  b.failures++;
+  if ((hang || b.failures >= BREAKER_THRESHOLD) && b.openUntil < Date.now()) {
+    // a hang is usually a dead origin behind a live edge, which comes back on
+    // its own — retry sooner than a rate-limit ban would allow
+    const cooldown = hang ? HANG_COOLDOWN_MS : BREAKER_COOLDOWN_MS;
+    b.openUntil = Date.now() + cooldown;
+    console.warn(`[wavy] breaker OPEN for ${host} for ${Math.round(cooldown / 60000)}min (transport)`);
+  }
+}
+
+function isHang(err: unknown): boolean {
+  const name = (err as { name?: string } | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
 }
 
 /**
@@ -200,8 +228,12 @@ async function monochromeResolve(track: {
   duration?: number;
   isrc?: string;
 }): Promise<ResolvedStream | null> {
-  const bases = (await monoBases()).filter((b) => !hostDown(b));
-  if (!bases.length) return null;
+  const known = await monoBases();
+  const bases = known.filter((b) => !hostDown(b));
+  if (!bases.length) {
+    console.log(`[wavy] mono skipped — ${known.length ? 'host in cooldown' : 'no base'}`);
+    return null;
+  }
   const query = searchQuery(track);
   for (const base of bases) {
     const searchUrl = `${base}/search/tracks?q=${encodeURIComponent(query)}&limit=20`;
@@ -246,8 +278,9 @@ async function monochromeResolve(track: {
           bitrate = (Number(head.headers.get('content-length') ?? 0) * 8 * 1000) / durMs;
           lossless = bitrate >= 600_000; // FLAC of 16/44.1 never averages below ~600kbps
         }
-      } catch {
-        /* still stream it */
+      } catch (err) {
+        // the search answered but the file host did not — remember it
+        noteHostFailure(url, isHang(err));
       }
       return {
         url,
@@ -261,8 +294,10 @@ async function monochromeResolve(track: {
         },
         source: 'monochrome'
       };
-    } catch {
-      /* next base */
+    } catch (err) {
+      // hung or unreachable: open the breaker so the next track goes straight
+      // to JioSaavn instead of waiting out this timeout again
+      noteHostFailure(searchUrl, isHang(err));
     }
   }
   return null;
