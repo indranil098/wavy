@@ -21,6 +21,7 @@ import {
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
 import { trackThumb, upscaleThumb } from '../../../shared/thumbs';
+import { BurnArt } from './BurnArt';
 import { QueuePanel } from './QueuePanel';
 import { TrackMenu } from './TrackMenu';
 import { anchorFromEvent, openTrackMenu } from './ContextMenu';
@@ -454,6 +455,7 @@ function NpButton({
 function Vinyl({ track, spinning }: { track: Track; spinning: boolean }) {
   const reduce = useReducedMotion();
   const rotate = useMotionValue(0);
+  const [burning, setBurning] = useState(false);
   const DEGREES_PER_SECOND = 9; // 40 seconds per revolution
 
   useAnimationFrame((_, delta) => {
@@ -463,9 +465,9 @@ function Vinyl({ track, spinning }: { track: Track; spinning: boolean }) {
   });
 
   return (
-    <div className="np-disc-wrap" onContextMenu={(e) => e.preventDefault()}>
+    <div className={`np-disc-wrap${burning ? ' is-burning' : ''}`} onContextMenu={(e) => e.preventDefault()}>
       <motion.div className="np-disc" style={{ rotate }}>
-        <SmartArt track={track} className="np-disc-art" />
+        <BurnArt track={track} className="np-disc-art" onBurning={setBurning} />
         <div className="np-disc-grooves" />
         <div className="np-disc-ring" />
         <div className="np-disc-hole" />

@@ -288,6 +288,53 @@
 
 .np-disc-art { width: 100%; height: 100%; object-fit: cover; display: block; }
 
+/* The burn canvas covers the label while a track change is consumed. It only
+   exists for the length of the transition, then goes fully transparent so the
+   plain artwork underneath is what the browser paints. */
+.np-disc-burn {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 60ms linear;
+  transform: translateZ(0);
+}
+
+.np-disc-burn.is-burning { opacity: 1; }
+
+/* Fire needs somewhere to glow. The halo sits outside the disc's circular clip
+   so the light spills into the room, then fades before the burn finishes. */
+.np-disc-wrap::after {
+  content: "";
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgba(255, 132, 44, 0.55) 0%,
+    rgba(255, 62, 12, 0.32) 42%,
+    rgba(255, 40, 0, 0) 72%
+  );
+  filter: blur(30px);
+  mix-blend-mode: screen;
+}
+
+.np-disc-wrap.is-burning::after { animation: np-ember-halo 1250ms ease-out; }
+
+@keyframes np-ember-halo {
+  0% { opacity: 0; transform: scale(0.9); }
+  18% { opacity: 0.9; transform: scale(1); }
+  55% { opacity: 0.55; }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+
+:root[data-theme='light'] .np-disc-wrap.is-burning::after { display: none; }
+
 .np-disc-grooves {
   position: absolute;
   inset: 0;
@@ -370,7 +417,11 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.2);
+  /* A wide-blur text-shadow here paints a hard-edged dark rectangle: Chromium
+     rasterises the shadow through the clamped (-webkit-box) text layer, so the
+     blur fills the element's whole box instead of hugging the glyphs. Keep the
+     shadow tight — it separates the title without drawing a slab behind it. */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .np-byline { margin-top: 9px; color: var(--np-dim); font-size: 13.5px; line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35); }
@@ -838,10 +889,12 @@
   gap: 2px;
   padding: 8px 14px 10px;
   border-radius: 22px;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.09), rgba(20, 19, 26, 0.58));
+  /* lighter glass: the pill sits on top of the artwork now, so it picks up the
+     cover instead of reading as a black bar parked over the page */
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.13), rgba(24, 22, 32, 0.42));
   border: 1px solid var(--np-line-strong);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(30px) saturate(1.5);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(30px) saturate(1.55) brightness(1.12);
   cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;

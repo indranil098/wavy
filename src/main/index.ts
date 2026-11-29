@@ -244,9 +244,18 @@ app.whenReady().then(() => {
     // 0:00 forever with no error to react to, so every upstream fetch — first
     // try and reroute — gets one.
     async function fetchUpstream(url: string, opts: { headers?: Record<string, string> } = {}) {
+      // The deadline covers the wait for headers and nothing else. A signal from
+      // AbortSignal.timeout() stays armed for the life of the response, so it
+      // would slice the audio body at the 12s mark — the track would simply stop
+      // mid-song. Disarm the timer the moment the response arrives.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT);
       try {
-        return await net.fetch(url, { ...opts, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) });
+        const res = await net.fetch(url, { ...opts, signal: controller.signal });
+        clearTimeout(timer);
+        return res;
       } catch (err) {
+        clearTimeout(timer);
         console.error(`[wavy-stream] upstream error: ${String(err).slice(0, 120)}`);
         return null;
       }
