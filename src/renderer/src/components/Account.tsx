@@ -13,7 +13,7 @@ function displayName(account: { name?: string } | null | undefined): string | nu
  * plain public image; asking without a referrer returns it normally. If it still
  * fails, show the same initial the fallback uses instead of a broken-image icon.
  */
-function AccountAvatar({
+export function AccountAvatar({
   thumb,
   initial,
   className,

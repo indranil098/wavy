@@ -14,6 +14,7 @@ import { Player } from './components/Player';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { ContextMenuHost } from './components/ContextMenu';
 import { AddToPlaylist } from './components/AddToPlaylist';
+import { getAudioOutput, initAudioOutput, subscribeAudioOutput } from './audio/output';
 
 /** remembers the last audible volume across a mute, for M to restore it */
 let lastAudibleVolume = 0.8;
@@ -26,6 +27,21 @@ export default function App() {
   const hasQueue = useStore((s) => s.queue.length > 0);
   const expanded = useStore((s) => s.expanded);
   const viewRef = useRef<HTMLDivElement>(null);
+
+  // restore the saved endpoint before the first play; ensureGraph() applies it
+  // to the AudioContext as soon as playback creates one. Direct mode also
+  // forces transitions off here, not only while Settings is mounted — a saved
+  // Direct + crossfade pair must not survive a restart.
+  useEffect(() => {
+    void initAudioOutput();
+    const enforce = () => {
+      if (getAudioOutput().mode !== 'direct') return;
+      const s = useStore.getState();
+      if (s.transitionMode !== 'off') s.setTransitionMode('off');
+    };
+    enforce();
+    return subscribeAudioOutput(enforce);
+  }, []);
 
   // every view change starts at the top — scrolling Home then opening Search
   // used to land you mid-page with the hero above the fold

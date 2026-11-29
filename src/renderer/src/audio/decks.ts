@@ -29,6 +29,8 @@ export interface Deck {
   mixGain?: GainNode;
   /** The listener's volume, so a slider move never fights a running blend. */
   fader?: GainNode;
+  /** Kept so Direct path can bypass the EQ and sweep without rebuilding the graph. */
+  source?: MediaElementAudioSourceNode;
 }
 
 function makeDeck(label: 'A' | 'B', mixVolume: number): Deck {
@@ -48,6 +50,70 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let graphReady = false;
 
+/** '' means the OS default endpoint; the same convention as setSinkId(). */
+let desiredSinkId = '';
+let directPath = false;
+let graphReadyListener: (() => void) | null = null;
+
+type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
+
+/** Tell the output store when the context (and its real sample rate) exists. */
+export function onAudioGraphReady(cb: () => void): void {
+  graphReadyListener = cb;
+  if (graphReady) cb();
+}
+
+async function setContextSink(context: AudioContext, id: string): Promise<void> {
+  const setSinkId = (context as SinkContext).setSinkId;
+  if (typeof setSinkId !== 'function') {
+    throw new Error('This build cannot select an audio output after playback starts.');
+  }
+  await setSinkId.call(context, id);
+}
+
+/**
+ * Route playback to an OS endpoint. The Web Audio context owns the output
+ * once a track has played, so setting sink IDs on the <audio> elements alone
+ * (the old picker) moved nothing. '' selects the system default.
+ */
+export async function applyOutputDevice(deviceId: string): Promise<void> {
+  if (ctx) {
+    await setContextSink(ctx, deviceId);
+    desiredSinkId = deviceId;
+    return;
+  }
+  // Before the first play there is no context yet; prime the elements so the
+  // first sound starts on the right endpoint, and ensureGraph() applies the
+  // same id to the context it creates.
+  await Promise.all(
+    decks.map(async (d) => {
+      const el = d.el as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+      if (typeof el.setSinkId === 'function') await el.setSinkId(deviceId);
+    })
+  );
+  desiredSinkId = deviceId;
+}
+
+/**
+ * Direct path removes Wavy's EQ and sweep nodes from each deck. It is still a
+ * shared OS endpoint — Chromium owns the device — but no app DSP is applied.
+ */
+export function setDirectSignalPath(on: boolean): void {
+  directPath = on;
+  if (!graphReady) return;
+  for (const d of decks) {
+    d.source?.disconnect();
+    if (on) {
+      d.eq?.reset();
+      d.sweep?.reset();
+      d.source?.connect(d.mixGain!);
+    } else {
+      d.source?.connect(d.eq!.input);
+    }
+  }
+  if (on) restoreFrontMix();
+}
+
 /**
  * Build the audio graph once, on the first user gesture. A media element can
  * only be routed once for the page's life, so this stays for the session.
@@ -61,14 +127,15 @@ function ensureGraph(): boolean {
     master.connect(ctx.destination);
     for (const d of decks) {
       const source = ctx.createMediaElementSource(d.el);
+      d.source = source;
       d.eq = new ThreeBandEQ(ctx);
       d.sweep = new Sweep(ctx);
       // Two gains, on purpose: a blend must be able to own its crossfade
       // without the volume slider cancelling the automation.
       d.mixGain = new GainNode(ctx, { gain: d.mixVolume });
       d.fader = new GainNode(ctx, { gain: userVolume });
-      source
-        .connect(d.eq.input);
+      if (directPath) source.connect(d.mixGain);
+      else source.connect(d.eq.input);
       d.eq.output
         .connect(d.sweep.highpass);
       d.sweep.lowpass
@@ -80,6 +147,12 @@ function ensureGraph(): boolean {
       d.el.preservesPitch = true;
     }
     graphReady = true;
+    if (desiredSinkId) {
+      void setContextSink(ctx, desiredSinkId).catch((err) =>
+        console.warn('[wavy] output sink unavailable:', String(err).slice(0, 120))
+      );
+    }
+    graphReadyListener?.();
     return true;
   } catch (err) {
     console.warn('[wavy] audio graph unavailable, falling back to element volume:', String(err).slice(0, 120));

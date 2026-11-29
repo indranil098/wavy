@@ -33,7 +33,7 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 - Gapless-adjacent streaming with a cached, validated stream source per track
 - Shuffle, repeat (off / all / one), like, volume with store-authoritative sync
 - AutoDJ, automix transitions and manual crossfade, all on the Web Audio clock
-- Audio output device picker, session restore, and a lossless format path for Premium accounts
+- Audio output routing across built-in, USB/DAC and Bluetooth endpoints, a Direct path that bypasses Wavy's own DSP, and a lossless format path for Premium accounts
 
 ### Browsing
 - Home feed shelves, full search with suggestions, library and collection views
