@@ -3,6 +3,7 @@ import type { QualityInfo, StreamInfo, Track } from '../shared/types';
 import { MIN_CONFIDENCE, resolveFromSource } from './providers/streamSources';
 import { cacheStream, resolveStream, streamCache, lookupVideoMetadata } from './providers/youtube';
 import { invalidateMime } from './mimeCache';
+import { getLibrary, loadLibrary } from './library';
 
 type StreamTrack = {
   videoId: string;
@@ -17,6 +18,20 @@ type PremiumSource = 'monochrome' | 'jiosaavn';
 
 /** The order an auto play upgrades through, best first. */
 const UPGRADE_ORDER: PremiumSource[] = ['monochrome', 'jiosaavn'];
+
+/**
+ * The user's own lossless host, if they configured one. Read here rather than in
+ * the provider so streamSources stays free of electron and testable on its own.
+ */
+let libraryLoaded = false;
+function losslessOpts(): { losslessBase?: string } {
+  if (!libraryLoaded) {
+    loadLibrary();
+    libraryLoaded = true;
+  }
+  const base = getLibrary().settings.losslessBase;
+  return base ? { losslessBase: base } : {};
+}
 
 type QualityEvent = {
   videoId: string;
@@ -66,7 +81,7 @@ async function upgradeInBackground(videoId: string, track: StreamTrack): Promise
     if (streamCache.get(videoId)?.source === s) return;
     announceQuality({ videoId, upgrading: s });
     const t0 = Date.now();
-    const r = await resolveFromSource(s, wanted).catch((err) => {
+    const r = await resolveFromSource(s, wanted, losslessOpts()).catch((err) => {
       console.error(`[wavy] ${s} upgrade error:`, String(err).slice(0, 120));
       return null;
     });
@@ -125,7 +140,7 @@ export async function resolveForPlayback(
     source === 'auto' ? UPGRADE_ORDER : [source as PremiumSource];
   for (const s of order) {
     const t0 = Date.now();
-    const r = await resolveFromSource(s, wanted).catch((err) => {
+    const r = await resolveFromSource(s, wanted, losslessOpts()).catch((err) => {
       console.error(`[wavy] ${s} resolve error:`, String(err).slice(0, 120));
       return null;
     });
@@ -171,7 +186,7 @@ export async function rerouteOnFailure(videoId: string, failedSource?: string): 
       ? (['monochrome', 'jiosaavn'].filter((s) => s !== failedSource) as Array<'monochrome' | 'jiosaavn'>)
       : ['jiosaavn', 'monochrome'];
     for (const s of order) {
-      const r = await resolveFromSource(s, track).catch(() => null);
+      const r = await resolveFromSource(s, track, losslessOpts()).catch(() => null);
       if (r && r.confidence >= MIN_CONFIDENCE) {
         console.log(`[wavy] reroute → ${s} ${r.quality.codec} conf=${r.confidence.toFixed(2)}`);
         cacheStream(videoId, {

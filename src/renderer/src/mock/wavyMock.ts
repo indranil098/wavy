@@ -340,6 +340,31 @@ export function installMockWavy(): void {
     async imgdata(url: string) {
       return url;
     },
+    // The browser harness cannot make a native window; the button stays inert
+    // instead of claiming an always-on-top card that does not exist.
+    async pipOpen() {
+      return false;
+    },
+    pipClose() {},
+    pipSetPinned() {},
+    pipState() {},
+    pipAction() {},
+    pipResize() {},
+    async pipHello() {
+      return { pinned: true, state: null };
+    },
+    onPipState() {
+      return () => undefined;
+    },
+    onPipAction() {
+      return () => undefined;
+    },
+    onPipVisibility() {
+      return () => undefined;
+    },
+    onPipPin() {
+      return () => undefined;
+    },
     window() {}
   };
 }

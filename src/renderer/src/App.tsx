@@ -11,6 +11,7 @@ import { Library } from './components/Library';
 import { Settings } from './components/Settings';
 import { Collection } from './components/Collection';
 import { Player } from './components/Player';
+import { PipBridge } from './components/PipBridge';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { ContextMenuHost } from './components/ContextMenu';
 import { AddToPlaylist } from './components/AddToPlaylist';
@@ -190,6 +191,7 @@ export default function App() {
           </div>
           {/* single always-mounted player — two presentation states, no morph races */}
           <Player />
+          <PipBridge />
           <ShortcutSheet />
           <ContextMenuHost />
           <AddToPlaylist />

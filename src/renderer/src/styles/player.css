@@ -430,6 +430,14 @@
 .np-byline .row-link:hover, .np-byline .row-link:focus-visible { color: var(--np-text); }
 .np-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.5; flex: 0 0 auto; }
 
+/** PiP sits on the same 40px axis as the heart, immediately to its left. */
+.np-head-actions { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; }
+
+.np-pip-btn { color: var(--np-dim); }
+.np-pip-btn:hover { color: var(--np-text); }
+
+.player-pip-btn { color: var(--np-dim); }
+
 .np-like {
   position: relative;
   width: 40px;

@@ -2,6 +2,7 @@ import type { Track, StreamInfo, LyricLine } from './types';
 import type { FeedItem, MoodItem } from './feed';
 import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
+import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from './pip';
 
 interface SearchItemShape {
   id: string;
@@ -135,14 +136,14 @@ declare global {
         likes: Record<string, boolean>;
         likedTracks: Track[];
         session: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string };
+        settings?: { streamSource?: string; losslessBase?: string };
       }>;
       libraryPatch(patch: {
         recents?: Track[];
         likes?: Record<string, boolean>;
         likedTracks?: Track[];
         session?: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string };
+        settings?: { streamSource?: string; losslessBase?: string };
       }): Promise<unknown>;
       imgdata(url: string): Promise<string>;
       onQuality(
@@ -167,6 +168,19 @@ declare global {
       reportMediaState(playing: boolean): void;
       /** the song name the taskbar preview and Alt-Tab show for the window */
       setNowPlaying(info: { title: string; author?: string } | null): void;
+
+      /* ---------------------------------------------- picture in picture */
+      pipOpen(options: PipOpenOptions): Promise<boolean>;
+      pipClose(): void;
+      pipSetPinned(pinned: boolean): void;
+      pipState(state: PipSnapshot): void;
+      pipAction(action: PipAction): void;
+      pipResize(height: number): void;
+      pipHello(): Promise<PipHello>;
+      onPipState(cb: (state: PipSnapshot) => void): () => void;
+      onPipAction(cb: (action: PipAction) => void): () => void;
+      onPipVisibility(cb: (open: boolean) => void): () => void;
+      onPipPin(cb: (pinned: boolean) => void): () => void;
     };
   }
 }

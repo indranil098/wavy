@@ -12,7 +12,7 @@ import {
   clearStoredAuth,
   refreshStoredCookie
 } from './providers/auth';
-import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, lookupVideoMetadata, probeSession, resetFeedSession, searchEverything } from './providers/youtube';
+import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, lookupVideoMetadata, probeSession, resetFeedSession, searchEverything, streamCache } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
 import { checkForUpdate, installUpdate } from './updater';
 import { logError, mainLog } from './log';
@@ -253,17 +253,13 @@ export function registerIpc() {
       // force on retry: a cached URL may be stale (QUIC errors, expired sig)
       const stream = await getStream(id, attempt > 0).catch(() => null);
       if (!stream?.url) continue;
-      // a cached entry may point at an alternate source — analysis wants the
-      // YouTube stream, which is what getStream resolves when uncached
-      const host = (() => {
-        try {
-          return new URL(stream.url).host;
-        } catch {
-          return '';
-        }
-      })();
-      if (/monochrome|saavncdn/.test(host)) {
-        console.log(`[wavy] opus-bytes ${id}: skipping ${host}`);
+      // A cached entry may point at an alternate source — analysis wants the
+      // YouTube stream. Check the cached *source*, not the host: the lossless
+      // pool spans a rotating set of community domains, so a hostname pattern
+      // let a 15–30 MB FLAC through instead of the ~4 MB opus file.
+      const cached = streamCache.get(id);
+      if (cached?.source && cached.source !== 'youtube') {
+        console.log(`[wavy] opus-bytes ${id}: skipping ${cached.source} stream`);
         continue;
       }
       try {
@@ -375,7 +371,7 @@ export function registerIpc() {
 
   ipcMain.handle(
     'wavy:library:patch',
-    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string } }) =>
+    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string; losslessBase?: string } }) =>
       patchLibrary(patch)
   );
 

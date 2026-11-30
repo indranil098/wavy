@@ -2,6 +2,17 @@ import type { Track, QualityInfo } from '../shared/types';
 import type { AuthAccount } from '../shared/account';
 import type { UpdaterEvent } from '../main/updater';
 import electronRenderer from 'electron/renderer';
+import {
+  PIP_ACTION,
+  PIP_CLOSE,
+  PIP_HELLO,
+  PIP_OPEN,
+  PIP_PIN,
+  PIP_RESIZE,
+  PIP_STATE,
+  PIP_VISIBILITY
+} from '../shared/pip';
+import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from '../shared/pip';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
 contextBridge.exposeInMainWorld('wavy', {
@@ -52,7 +63,7 @@ contextBridge.exposeInMainWorld('wavy', {
       likes?: Record<string, boolean>;
       likedTracks?: Track[];
       session?: { queue: Track[]; index: number } | null;
-      settings?: { streamSource?: string };
+      settings?: { streamSource?: string; losslessBase?: string };
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),
@@ -85,5 +96,38 @@ contextBridge.exposeInMainWorld('wavy', {
   updaterInstall: () => ipcRenderer.send('wavy:updater:install'),
   onUpdater: (cb: (info: UpdaterEvent) => void) => {
     ipcRenderer.on('wavy:updater', (_e, info: UpdaterEvent) => cb(info));
+  },
+
+  /* ------------------------------------------------ picture in picture */
+  /** Ask the shell for a real always-on-top window; resolves false if it fails. */
+  pipOpen: (options: PipOpenOptions) => ipcRenderer.invoke(PIP_OPEN, options) as Promise<boolean>,
+  pipClose: () => ipcRenderer.send(PIP_CLOSE),
+  pipSetPinned: (pinned: boolean) => ipcRenderer.send(PIP_PIN, pinned),
+  /** main renderer → card: the snapshot the card draws */
+  pipState: (state: PipSnapshot) => ipcRenderer.send(PIP_STATE, state),
+  /** card → main renderer: a control was pressed */
+  pipAction: (action: PipAction) => ipcRenderer.send(PIP_ACTION, action),
+  /** the card reports its natural height so the window can follow lyrics */
+  pipResize: (height: number) => ipcRenderer.send(PIP_RESIZE, height),
+  pipHello: () => ipcRenderer.invoke(PIP_HELLO) as Promise<PipHello>,
+  onPipState: (cb: (state: PipSnapshot) => void) => {
+    const handler = (_e: unknown, state: PipSnapshot) => cb(state);
+    ipcRenderer.on(PIP_STATE, handler);
+    return () => ipcRenderer.removeListener(PIP_STATE, handler);
+  },
+  onPipAction: (cb: (action: PipAction) => void) => {
+    const handler = (_e: unknown, action: PipAction) => cb(action);
+    ipcRenderer.on(PIP_ACTION, handler);
+    return () => ipcRenderer.removeListener(PIP_ACTION, handler);
+  },
+  onPipVisibility: (cb: (open: boolean) => void) => {
+    const handler = (_e: unknown, open: boolean) => cb(open);
+    ipcRenderer.on(PIP_VISIBILITY, handler);
+    return () => ipcRenderer.removeListener(PIP_VISIBILITY, handler);
+  },
+  onPipPin: (cb: (pinned: boolean) => void) => {
+    const handler = (_e: unknown, pinned: boolean) => cb(pinned);
+    ipcRenderer.on(PIP_PIN, handler);
+    return () => ipcRenderer.removeListener(PIP_PIN, handler);
   }
 });

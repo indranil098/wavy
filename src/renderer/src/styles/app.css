@@ -262,6 +262,31 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
   transition: background-color calc(140ms / var(--speed)) ease, border-color calc(140ms / var(--speed)) ease;
 }
 
+/* free-text settings field: same body as the selects, minus the chevron */
+.settings-row input[type="url"] {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 7px 12px;
+  width: 250px;
+  max-width: 44vw;
+  transition: background-color calc(140ms / var(--speed)) ease, border-color calc(140ms / var(--speed)) ease;
+}
+
+.settings-row input[type="url"]::placeholder { color: rgba(255, 255, 255, 0.3); }
+
+.settings-row input[type="url"]:hover { background: var(--surface-2); border-color: rgba(255, 255, 255, 0.26); }
+
+.settings-row input[type="url"]:focus-visible {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.4);
+  background: var(--surface-2);
+}
+
 .lyrics-src select { border-radius: 999px; font-size: 12.5px; padding: 5px 26px 5px 12px; }
 
 .lyrics-src select:hover,
@@ -1455,6 +1480,7 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
   .settings-panel__num { padding-top: 3px; }
   .settings-row { align-items: flex-start; flex-direction: column; gap: 12px; padding: 15px 0px; }
   .settings-row select { width: 100%; }
+  .settings-row input[type="url"] { width: 100%; max-width: none; }
   .settings-row .segmented { display: flex; width: 100%; }
   .segmented-btn { flex: 1; }
   .settings-volume { width: 100%; }

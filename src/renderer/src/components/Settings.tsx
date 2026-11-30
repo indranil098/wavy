@@ -66,6 +66,8 @@ export function Settings() {
   const setProvider = useStore((s) => s.setLyricsProvider);
   const streamSource = useStore((s) => s.streamSource);
   const setStreamSource = useStore((s) => s.setStreamSource);
+  const losslessBase = useStore((s) => s.losslessBase);
+  const setLosslessBase = useStore((s) => s.setLosslessBase);
   const auth = useStore((s) => s.auth);
   const setAuth = useStore((s) => s.setAuth);
   const [busy, setBusy] = useState(false);
@@ -79,6 +81,8 @@ export function Settings() {
   const setMotionSpeed = useStore((s) => s.setMotionSpeed);
   const blurEffects = useStore((s) => s.blurEffects);
   const setBlurEffects = useStore((s) => s.setBlurEffects);
+  const pipPinned = useStore((s) => s.pipPinned);
+  const setPipPinned = useStore((s) => s.setPipPinned);
   // the real version, so the About line never goes stale again
   const appVersion = useStore((s) => s.appVersion);
   const transitionMode = useStore((s) => s.transitionMode);
@@ -279,6 +283,27 @@ export function Settings() {
                     </span>
                   </button>
                 </div>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>Keep picture-in-picture pinned</span>
+                    <small>
+                      The small player stays above every other window while it is open. Unpin it
+                      here or from the card to let other apps come forward.
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="settings-toggle"
+                    role="switch"
+                    aria-checked={pipPinned}
+                    aria-label="Keep picture-in-picture pinned"
+                    onClick={() => setPipPinned(!pipPinned)}
+                  >
+                    <span className={pipPinned ? 'switch is-on' : 'switch'} aria-hidden="true">
+                      <i />
+                    </span>
+                  </button>
+                </div>
                 <p className="settings-fineprint">Changes apply the moment you make them. Nothing here needs a restart.</p>
               </>
             )}
@@ -290,15 +315,35 @@ export function Settings() {
                 <div className="settings-row">
                   <div className="settings-label">
                     <span>Streaming source</span>
-                    <small>Auto tries lossless FLAC first, then 320 kbps AAC, then YouTube opus.</small>
+                    <small>
+                      Auto tries lossless FLAC first, then 320 kbps AAC, then YouTube opus.
+                    </small>
                   </div>
                   <select value={streamSource} onChange={(e) => setStreamSource(e.target.value)}>
                     <option value="auto">Auto (best available)</option>
-                    <option value="monochrome">Monochrome · lossless FLAC</option>
+                    <option value="monochrome">Lossless · CD &amp; hi-res FLAC</option>
                     <option value="jiosaavn">JioSaavn · 320 kbps AAC</option>
                     <option value="youtube">YouTube Music · opus</option>
                   </select>
                 </div>
+                {streamSource !== 'jiosaavn' && streamSource !== 'youtube' && (
+                  <div className="settings-row">
+                    <div className="settings-label">
+                      <span>Your own instance</span>
+                      <small>
+                        Optional. A lossless host you run yourself — tried first, before the
+                        shared pool.
+                      </small>
+                    </div>
+                    <input
+                      type="url"
+                      spellCheck={false}
+                      placeholder="https://your-host.example"
+                      value={losslessBase}
+                      onChange={(e) => setLosslessBase(e.target.value)}
+                    />
+                  </div>
+                )}
                 <div className="settings-row">
                   <div className="settings-label">
                     <span>Default volume</span>
@@ -321,9 +366,9 @@ export function Settings() {
                     <span>Lossless source</span>
                     <small>
                       {streamSource === 'monochrome'
-                        ? 'Monochrome is selected — FLAC is used whenever the source has it.'
+                        ? 'Lossless draws on a pool of CD and hi-res FLAC instances, rotating to the next one when a host fails or rate-limits.'
                         : streamSource === 'auto'
-                          ? 'Auto prefers lossless FLAC, then 320 kbps AAC, then YouTube opus.'
+                          ? 'Auto prefers lossless FLAC (CD or hi-res), then 320 kbps AAC, then YouTube opus.'
                           : streamSource === 'jiosaavn'
                             ? 'JioSaavn tops out at 320 kbps AAC, so there is no lossless source.'
                             : 'YouTube Music streams opus, so there is no lossless source.'}

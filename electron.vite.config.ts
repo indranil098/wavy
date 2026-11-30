@@ -36,6 +36,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/renderer/index.html'),
+          pip: resolve('src/renderer/pip.html'),
           attest: resolve('src/renderer/attest.html')
         }
       }

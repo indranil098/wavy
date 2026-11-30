@@ -5,6 +5,7 @@ import { registerIpc } from './ipc';
 import { installThumbnailToolbar } from './taskbar';
 import { initUpdater, installUpdate, observeUpdater, updaterAvailable } from './updater';
 import { createSplash, type Splash } from './splash';
+import { pipIsOpen, preparePipQuit, registerPipIpc } from './pip';
 import { getStream, streamCache } from './providers/youtube';
 import { rerouteOnFailure } from './resolver';
 import { initAuth } from './providers/auth';
@@ -38,9 +39,13 @@ process.on('unhandledRejection', (reason) => {
   console.error('[wavy] unhandled rejection:', reason);
 });
 
-// Remote debugging in dev only — lets tooling drive/inspect the renderer
+// Remote debugging in dev only — lets tooling drive/inspect the renderer.
+// Another installed build may already own 9222, so allow an override.
 if (process.env.NODE_ENV !== 'production') {
-  app.commandLine.appendSwitch('remote-debugging-port', '9222');
+  app.commandLine.appendSwitch(
+    'remote-debugging-port',
+    process.env.WAVY_REMOTE_DEBUG_PORT || '9222'
+  );
 }
 
 // Motion budget: render at the display's refresh rate. Let Chromium pace the
@@ -70,6 +75,8 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
+
+let isQuitting = false;
 
 function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
   const win = new BrowserWindow({
@@ -102,6 +109,14 @@ function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
   const ready = new Promise<void>((resolve) => win.once('ready-to-show', () => resolve()));
 
   installThumbnailToolbar(win);
+
+  // Closing the app while the card is up folds the main window away instead
+  // of killing the audio it still owns. Closing the card brings it back.
+  win.on('close', (e) => {
+    if (isQuitting || !pipIsOpen()) return;
+    e.preventDefault();
+    win.hide();
+  });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -212,6 +227,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   initAuth();
   registerIpc();
+  registerPipIpc();
 
   protocol.handle('wavy-stream', async (req) => {
     const videoId = new URL(req.url).pathname.replace(/^\//, '');
@@ -412,6 +428,8 @@ app.on('will-quit', () => {
 // the 400ms library debounce must not eat the user's last actions — likes,
 // queue changes and recents set right before quitting are flushed here
 app.on('before-quit', () => {
+  isQuitting = true;
+  preparePipQuit();
   flushLibrary();
 });
 

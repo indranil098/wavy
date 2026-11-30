@@ -9,6 +9,7 @@ import {
   Mic2,
   Minus,
   Pause,
+  PictureInPicture2,
   Play,
   Repeat,
   Repeat1,
@@ -20,46 +21,12 @@ import {
 } from 'lucide-react';
 import { audio, useStore } from '../store';
 import type { Track } from '../../../shared/types';
-import { trackThumb, upscaleThumb } from '../../../shared/thumbs';
+import { trackThumb } from '../../../shared/thumbs';
 import { BurnArt } from './BurnArt';
 import { QueuePanel } from './QueuePanel';
 import { TrackMenu } from './TrackMenu';
 import { anchorFromEvent, openTrackMenu } from './ContextMenu';
-
-/** The house spring: every motion in the player shares these numbers. */
-const SPRING = { type: 'spring', stiffness: 300, damping: 20 } as const;
-
-function fmtTime(sec: number): string {
-  if (!Number.isFinite(sec)) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-/** Artwork with a fallback chain — yt3 thumb → i.ytimg variants. */
-function SmartArt({ track, className }: { track: Track; className: string }) {
-  const srcs = useMemo(
-    () =>
-      [
-        upscaleThumb(track.thumb),
-        `https://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg`,
-        `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
-        `https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`
-      ].filter(Boolean) as string[],
-    [track.videoId, track.thumb]
-  );
-  const [idx, setIdx] = useState(0);
-  useEffect(() => setIdx(0), [srcs]);
-  return (
-    <img
-      className={className}
-      src={srcs[Math.min(idx, srcs.length - 1)]}
-      onError={() => setIdx((v) => v + 1)}
-      draggable={false}
-      alt=""
-    />
-  );
-}
+import { SPRING, SmartArt, SliderCore, fmtTime } from './playerKit';
 
 /* ------------------------------------------------------------------ lyrics */
 
@@ -415,6 +382,27 @@ function LikeButton({ liked, onToggle }: { liked: boolean; onToggle: () => void 
   );
 }
 
+/**
+ * The way into picture-in-picture. It sits on the same axis as the heart, so
+ * the title row keeps one shape language; the card itself is the destination.
+ */
+function PipButton({ onClick }: { onClick: () => void }) {
+  return (
+    <motion.button
+      type="button"
+      className="np-like np-pip-btn"
+      aria-label="Picture in picture"
+      title="Picture in picture"
+      onClick={onClick}
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.86 }}
+      transition={SPRING}
+    >
+      <PictureInPicture2 size={18} strokeWidth={1.9} />
+    </motion.button>
+  );
+}
+
 function NpButton({
   label,
   onClick,
@@ -474,66 +462,6 @@ function Vinyl({ track, spinning }: { track: Track; spinning: boolean }) {
       </motion.div>
       <div className="np-disc-sheen" />
     </div>
-  );
-}
-
-/**
- * The scrubbing slider itself, without the labels — shared by the full player's
- * SeekBar and the mini pill so a drag behaves identically in both. A drag holds
- * a local draft and only commits on release; keyboard steps commit live.
- */
-function SliderCore({
-  time,
-  duration,
-  onSeek,
-  className = ''
-}: {
-  time: number;
-  duration: number;
-  onSeek: (seconds: number) => void;
-  className?: string;
-}) {
-  const [draft, setDraft] = useState<number | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const draggingRef = useRef(false);
-  const max = Math.max(duration, 0.001);
-  const value = Math.min(Math.max(draft ?? time, 0), max);
-
-  return (
-    <SliderPrimitive.Root
-      className={`np-seek${dragging ? ' is-dragging' : ''}${className ? ' ' + className : ''}`}
-      value={[value]}
-      min={0}
-      max={max}
-      step={0.1}
-      disabled={duration <= 0}
-      onPointerDownCapture={() => {
-        draggingRef.current = true;
-        setDragging(true);
-      }}
-      onValueChange={([v]) => {
-        setDraft(v);
-        // keyboard steps arrive without a pointer, so commit them live
-        if (!draggingRef.current) onSeek(v);
-      }}
-      onValueCommit={([v]) => {
-        draggingRef.current = false;
-        setDragging(false);
-        setDraft(null);
-        onSeek(v);
-      }}
-    >
-      <SliderPrimitive.Track className="np-seek-track">
-        <SliderPrimitive.Range className="np-seek-range" />
-      </SliderPrimitive.Track>
-      <SliderPrimitive.Thumb asChild aria-label="Seek">
-        <motion.span
-          className="np-seek-thumb"
-          animate={{ scale: dragging ? 1.2 : 1 }}
-          transition={SPRING}
-        />
-      </SliderPrimitive.Thumb>
-    </SliderPrimitive.Root>
   );
 }
 
@@ -641,6 +569,8 @@ export function Player() {
   const cycleRepeat = useStore((s) => s.cycleRepeat);
   const toggleLike = useStore((s) => s.toggleLike);
   const setExpanded = useStore((s) => s.setExpanded);
+  const pipOpen = useStore((s) => s.pipOpen);
+  const setPipOpen = useStore((s) => s.setPipOpen);
   const openCollection = useStore((s) => s.openCollection);
   // separate flags: one shared flag used to mount BOTH the mini popover and
   // the full-screen drawer at once (one visible, one invisible-but-clickable)
@@ -817,6 +747,13 @@ export function Player() {
 
   const dur = duration || track.duration || 0;
 
+  // PiP is a real destination, not an overlay on the room: the full player
+  // leaves the screen first so the card is the only player in view.
+  const enterPip = () => {
+    setExpanded(false);
+    setPipOpen(true);
+  };
+
   const openCurrentMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -844,7 +781,7 @@ export function Player() {
 
   return (
     <div
-      className={`player ${expanded ? 'is-full' : 'is-mini'}`}
+      className={`player ${expanded ? 'is-full' : 'is-mini'}${pipOpen ? ' is-pip' : ''}`}
       onClick={
         !expanded
           ? (e) => {
@@ -863,14 +800,18 @@ export function Player() {
       <motion.div
         className="player-mini"
         onContextMenu={openCurrentMenu}
-        aria-hidden={expanded}
-        inert={expanded ? true : undefined}
-        animate={{ opacity: expanded ? 0 : 1, y: expanded ? 14 : 0, scale: expanded ? 0.94 : 1 }}
+        aria-hidden={expanded || pipOpen}
+        inert={expanded || pipOpen ? true : undefined}
+        animate={{
+          opacity: expanded || pipOpen ? 0 : 1,
+          y: expanded ? 14 : pipOpen ? 8 : 0,
+          scale: expanded ? 0.94 : pipOpen ? 0.9 : 1
+        }}
         transition={SPRING}
       >
-        {!expanded && <MiniLyrics />}
+        {!expanded && !pipOpen && <MiniLyrics />}
         <div className="player-mini-top">
-          {!expanded && (
+          {!expanded && !pipOpen && (
             <SmartArt track={track} className={`player-mini-art${playing ? ' is-spinning' : ''}`} />
           )}
           <div className="player-mini-meta">
@@ -897,6 +838,9 @@ export function Player() {
             onClick={() => setMiniQueueOpen((v) => !v)}
           >
             <ListMusic size={17} />
+          </NpButton>
+          <NpButton label="Picture in picture" className="player-pip-btn" onClick={enterPip}>
+            <PictureInPicture2 size={17} />
           </NpButton>
           <TrackMenu
             track={track}
@@ -1037,7 +981,10 @@ export function Player() {
                       <h1 className="np-title" title={track.title}>
                         {track.title}
                       </h1>
-                      <LikeButton liked={liked} onToggle={toggleLike} />
+                      <div className="np-head-actions">
+                        <PipButton onClick={enterPip} />
+                        <LikeButton liked={liked} onToggle={toggleLike} />
+                      </div>
                     </div>
                     <div className="np-byline">
                       {track.authorId ? (

@@ -139,6 +139,12 @@ interface PlayerStore {
   playing: boolean;
   loading: boolean;
   expanded: boolean;
+  /** the native picture-in-picture card is up; the app window may be hidden */
+  pipOpen: boolean;
+  /** keep the card above every window (Settings and the card's pin button) */
+  pipPinned: boolean;
+  /** the card's lyric section is open */
+  pipLyrics: boolean;
   time: number;
   duration: number;
   quality?: QualityInfo;
@@ -186,6 +192,8 @@ interface PlayerStore {
   suggestions: string[];
   suggestionsOpen: boolean;
   streamSource: string;
+  /** your own lossless instance (hifi-api or monochrome), empty when unset */
+  losslessBase: string;
   /** Mochy rule: animation speed is a user setting (×0.5 – ×2) */
   motionSpeed: number;
   /** Decorative blur (glass, artwork blur-up, dial glow). Off for max scroll smoothness. */
@@ -252,6 +260,8 @@ interface PlayerStore {
   refreshHome: () => void;
   setAuth: (a: { authed: boolean; account: AuthAccount | null }) => void;
   setStreamSource: (s: string) => void;
+  /** your own lossless instance, used ahead of the shared pool */
+  setLosslessBase: (url: string) => void;
   setMotionSpeed: (v: number) => void;
   setBlurEffects: (v: boolean) => void;
   play: (queue: Track[], index: number, source?: string | null) => void;
@@ -266,6 +276,13 @@ interface PlayerStore {
   /** like/unlike any track, not just the one playing (track menus) */
   toggleLikeTrack: (track: Track) => void;
   setExpanded: (v: boolean) => void;
+  /** open/close the real OS window. Failures undo the optimistic state. */
+  setPipOpen: (v: boolean) => void;
+  /** Settings switch: persist and tell the live card immediately. */
+  setPipPinned: (v: boolean) => void;
+  /** the card's own pin button, echoed back by the shell */
+  syncPipPinned: (v: boolean) => void;
+  setPipLyrics: (v: boolean) => void;
   setView: (v: PlayerStore['view']) => void;
   setQuery: (q: string) => void;
   doSearch: (q: string) => Promise<void>;
@@ -574,12 +591,18 @@ function persistLibrary(extra?: { recents?: Track[]; session?: { queue: Track[];
   });
 }
 
+/** Guards an open request that is superseded by a fast close. */
+let pipRequest = 0;
+
 export const useStore = create<PlayerStore>((set, get) => ({
   queue: [],
   index: -1,
   playing: false,
   loading: false,
   expanded: false,
+  pipOpen: false,
+  pipPinned: localStorage.getItem('wavy-pip-pinned') !== '0',
+  pipLyrics: localStorage.getItem('wavy-pip-lyrics') === '1',
   time: 0,
   duration: 0,
   quality: undefined,
@@ -622,6 +645,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   suggestions: [],
   suggestionsOpen: false,
   streamSource: 'auto',
+  losslessBase: '',
   motionSpeed: (() => {
     const v = Number(localStorage.getItem('wavy-speed') ?? '1');
     return v >= 0.5 && v <= 2 ? v : 1;
@@ -1066,6 +1090,12 @@ export const useStore = create<PlayerStore>((set, get) => ({
     void window.wavy.libraryPatch({ settings: { streamSource: source } });
   },
 
+  setLosslessBase: (url) => {
+    // kept verbatim while typing — trimming here would eat the "//" of a scheme
+    set({ losslessBase: url });
+    void window.wavy.libraryPatch({ settings: { losslessBase: url.trim() } });
+  },
+
   setMotionSpeed: (v) => {
     const clamped = Math.min(2, Math.max(0.5, v));
     localStorage.setItem('wavy-speed', String(clamped));
@@ -1193,6 +1223,46 @@ export const useStore = create<PlayerStore>((set, get) => ({
   },
 
   setExpanded: (v) => set({ expanded: v }),
+
+  setPipOpen: (v) => {
+    const api = window.wavy;
+    if (typeof api.pipOpen !== 'function') return;
+    if (!v) {
+      pipRequest += 1;
+      set({ pipOpen: false });
+      api.pipClose();
+      return;
+    }
+    if (get().pipOpen) return;
+    const request = (pipRequest += 1);
+    set({ pipOpen: true });
+    void api
+      .pipOpen({ pinned: get().pipPinned })
+      .then((opened) => {
+        if (request !== pipRequest) return;
+        if (!opened) set({ pipOpen: false });
+      })
+      .catch(() => {
+        if (request === pipRequest) set({ pipOpen: false });
+      });
+  },
+
+  setPipPinned: (v) => {
+    localStorage.setItem('wavy-pip-pinned', v ? '1' : '0');
+    set({ pipPinned: v });
+    if (typeof window.wavy.pipSetPinned === 'function') window.wavy.pipSetPinned(v);
+  },
+
+  // The card's pin button already moved the native window; only mirror it here.
+  syncPipPinned: (v) => {
+    localStorage.setItem('wavy-pip-pinned', v ? '1' : '0');
+    set({ pipPinned: v });
+  },
+
+  setPipLyrics: (v) => {
+    localStorage.setItem('wavy-pip-lyrics', v ? '1' : '0');
+    set({ pipLyrics: v });
+  },
   setView: (v) => {
     // a sidebar jump is a fresh root — the old collection path no longer applies
     if (v !== 'collection') collectionToken++;
@@ -1329,6 +1399,7 @@ void (async () => {
       hydrated: true
     };
     if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
+    if (lib.settings?.losslessBase) state.losslessBase = lib.settings.losslessBase;
     if (lib.session?.queue?.length) {
       state.queue = lib.session.queue;
       state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);

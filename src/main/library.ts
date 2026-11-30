@@ -18,7 +18,7 @@ export interface LibraryData {
   /** last queue + index for session restore */
   session: { queue: Track[]; index: number } | null;
   /** app settings persisted here so they follow the library file */
-  settings: { streamSource?: string };
+  settings: { streamSource?: string; losslessBase?: string };
   /**
    * Music-video id → the catalogue release Liked Music shows in its place.
    *

@@ -177,130 +177,431 @@ function searchQuery(track: MatchInput): string {
 
 /* -------------------------------------------------------------- monochrome */
 
-interface MonoTrack {
-  id: string;
-  title: string;
-  artistNames?: string[];
-  duration: number;
-  isrc?: string;
-  playable?: boolean;
-  artwork?: string;
+/**
+ * The lossless pool is one logical source but two API dialects:
+ *
+ *  - `monochrome` — tracks.monochrome.st, the shape this file spoke first:
+ *      GET /search/tracks?q=…   → { tracks: [{ id, duration: ms }] }
+ *      GET /track/:id
+ *  - `hifi` — every community instance (hifi-api):
+ *      GET /search/?s=…         → { data: { tracks: { items: [{ id, duration: s }] } } }
+ *      GET /track/?id=…&quality=LOSSLESS
+ *
+ * The UI shows them as a single "Lossless" source; the dialect only decides how
+ * a request is shaped and how a hit is read.
+ */
+export type MonoDialect = 'monochrome' | 'hifi';
+
+export interface MonoEndpoint {
+  base: string;
+  dialect: MonoDialect;
+  /** a user-supplied host — we cannot know which dialect it speaks, so try both */
+  auto?: boolean;
 }
 
 /** Probe-verified live hosts (spotube-plugin-lossless-sources maintains this list hourly). */
 const MONO_SOURCES_URL =
   'https://raw.githubusercontent.com/kipavy/spotube-plugin-lossless-sources/main/sources.json';
-const MONO_FALLBACK_BASE = 'https://tracks.monochrome.st';
 
-let monoBasesCache: { bases: string[]; ts: number } | null = null;
+/**
+ * Last resort when the registry answers with nothing usable. Only the original
+ * host is baked in — the community pool rotates far too fast to hardcode.
+ */
+export const MONO_FALLBACK_ENDPOINTS: MonoEndpoint[] = [
+  { base: 'https://tracks.monochrome.st', dialect: 'monochrome' }
+];
 
-async function monoBases(): Promise<string[]> {
-  if (monoBasesCache && Date.now() - monoBasesCache.ts < 60 * 60 * 1000) return monoBasesCache.bases;
-  const bases: string[] = [];
+/** Monochrome's own client filters these out (storage.js `isBlockedInstance`), so a registry entry is not an endorsement. */
+const MONO_BLOCKED = /\.squid\.wtf$/i;
+
+/** Read one registry entry: `{ type: 'monochrome' | 'hifi-api', base }`. */
+export function endpointFromEntry(entry: unknown): MonoEndpoint | null {
+  if (!entry || typeof entry !== 'object') return null;
+  const e = entry as { type?: unknown; base?: unknown };
+  if (typeof e.base !== 'string') return null;
+  const base = e.base.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) return null;
+  let host: string;
+  try {
+    host = new URL(base).host;
+  } catch {
+    return null;
+  }
+  if (MONO_BLOCKED.test(host)) return null;
+  return { base, dialect: e.type === 'monochrome' ? 'monochrome' : 'hifi' };
+}
+
+/**
+ * Merge the registry's `sources` (probe-verified, preference order) ahead of its
+ * `candidates`, both dialects included, deduped by base. The old filter kept only
+ * `type === 'monochrome'` — currently an empty list upstream, which left every
+ * resolve pinned to one host that answers 522.
+ */
+/**
+ * The registry's own probe verdicts: `status: { "hifi-api https://host": { playable } }`.
+ * Hosts it has already failed are pushed to the back rather than each costing a
+ * 6s timeout on the way to one that works.
+ */
+export function registryHealth(data: unknown): Map<string, boolean> {
+  const health = new Map<string, boolean>();
+  const status = (data as { status?: Record<string, unknown> } | null)?.status;
+  if (!status || typeof status !== 'object') return health;
+  for (const [key, value] of Object.entries(status)) {
+    const space = key.indexOf(' ');
+    if (space < 0) continue;
+    const base = key.slice(space + 1).trim().replace(/\/+$/, '');
+    if (!base) continue;
+    health.set(base, (value as { playable?: unknown } | null)?.playable === true);
+  }
+  return health;
+}
+
+export function monoPoolFromRegistry(data: unknown): MonoEndpoint[] {
+  const d = data as { sources?: unknown; candidates?: unknown } | null;
+  const health = registryHealth(data);
+  const pool: MonoEndpoint[] = [];
+  const seen = new Set<string>();
+  for (const list of [d?.sources, d?.candidates]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const ep = endpointFromEntry(entry);
+      if (!ep || seen.has(ep.base)) continue;
+      seen.add(ep.base);
+      pool.push(ep);
+    }
+  }
+  // stable partition: hosts the upstream probe verified come first, hosts it has
+  // already written off go last. Order within each group is the registry's own.
+  const rank = (ep: MonoEndpoint): number => (health.get(ep.base) === false ? 1 : 0);
+  return pool.sort((a, b) => rank(a) - rank(b));
+}
+
+let monoPoolCache: { endpoints: MonoEndpoint[]; ts: number } | null = null;
+
+/**
+ * The registry pool with the user's own instance — when configured — pinned to
+ * the front: that is the one host they can actually keep alive, so it should not
+ * queue behind twenty community hosts.
+ */
+async function monoEndpoints(customBase?: string): Promise<MonoEndpoint[]> {
+  const pool = await basePool();
+  const custom = customBase ? endpointFromEntry({ type: 'hifi', base: customBase }) : null;
+  if (!custom) return pool;
+  return [{ ...custom, auto: true }, ...pool.filter((ep) => ep.base !== custom.base)];
+}
+
+async function basePool(): Promise<MonoEndpoint[]> {
+  if (monoPoolCache && Date.now() - monoPoolCache.ts < 60 * 60 * 1000) {
+    return monoPoolCache.endpoints;
+  }
   try {
     const res = await fetch(MONO_SOURCES_URL, { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
-      const j = (await res.json()) as { sources?: Array<{ type: string; base: string }> };
-      for (const s of j.sources ?? []) {
-        if (s.type === 'monochrome' && s.base) bases.push(s.base);
+      const pool = monoPoolFromRegistry(await res.json());
+      if (pool.length) {
+        monoPoolCache = { endpoints: pool, ts: Date.now() };
+        return pool;
       }
     }
   } catch {
-    /* offline — use fallback for this call only */
+    /* offline — fall through to the static host */
   }
   // A failed probe is NOT cached: negative-caching the single fallback host for
   // an hour used to pin every resolve to one dead endpoint.
-  if (bases.length) {
-    monoBasesCache = { bases, ts: Date.now() };
-    return bases;
-  }
-  // respect the breaker for the fallback host too, when it's the only option
-  return [MONO_FALLBACK_BASE].filter((b) => !hostDown(b));
+  return MONO_FALLBACK_ENDPOINTS.filter((ep) => !hostDown(ep.base));
 }
 
 const HIRES_PCM_BITRATE = 2_116_800;
+/**
+ * A pool this size is mostly dead at any moment, and every dead host costs a
+ * full timeout. Cap the walk so one track can never stall on the whole list —
+ * the breaker opens the failures, so the next track starts further down.
+ */
+const MAX_HOSTS_PER_RESOLVE = 4;
 
-async function monochromeResolve(track: {
-  videoId: string;
+/** A search hit, normalised across dialects. */
+export interface MonoHit {
+  id: string;
   title: string;
-  author: string;
-  album?: string;
+  artists: string;
+  /** seconds — ms and s both land here */
   duration?: number;
   isrc?: string;
-}): Promise<ResolvedStream | null> {
-  const known = await monoBases();
-  const bases = known.filter((b) => !hostDown(b));
-  if (!bases.length) {
-    console.log(`[wavy] mono skipped — ${known.length ? 'host in cooldown' : 'no base'}`);
-    return null;
+  /** hifi-api passes TIDAL's label through: LOSSLESS / HI_RES_LOSSLESS / HIGH / LOW */
+  audioQuality?: string;
+  bitDepth?: number;
+  sampleRate?: number;
+  playable?: boolean;
+}
+
+export function monoSearchUrl(ep: MonoEndpoint, query: string): string {
+  const q = encodeURIComponent(query);
+  return ep.dialect === 'hifi'
+    ? `${ep.base}/search/?s=${q}`
+    : `${ep.base}/search/tracks?q=${q}&limit=20`;
+}
+
+export function monoStreamUrl(ep: MonoEndpoint, id: string): string {
+  return ep.dialect === 'hifi'
+    ? `${ep.base}/track/?id=${encodeURIComponent(id)}&quality=LOSSLESS`
+    : `${ep.base}/track/${encodeURIComponent(id)}`;
+}
+
+type RawHit = Record<string, unknown>;
+
+/** Find the track array wherever the dialect buried it. */
+export function monoHitsFromResponse(body: unknown): RawHit[] {
+  const b = (body ?? {}) as RawHit;
+  const data = (b.data ?? {}) as RawHit;
+  const lists = [
+    (data.tracks as RawHit | undefined)?.items,
+    (b.tracks as RawHit | undefined)?.items,
+    data.items,
+    b.items,
+    b.tracks,
+    data.tracks
+  ];
+  for (const list of lists) if (Array.isArray(list)) return list as RawHit[];
+  return [];
+}
+
+/**
+ * Milliseconds on the monochrome dialect, seconds on hifi. No single track runs
+ * an hour, so the magnitude says which unit arrived.
+ */
+export function normaliseDuration(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return n > 3600 ? n / 1000 : n;
+}
+
+function artistLine(raw: RawHit): string {
+  const artists = raw.artists;
+  if (Array.isArray(artists)) {
+    return artists
+      .map((a) => (typeof a === 'string' ? a : String((a as RawHit | null)?.name ?? '')))
+      .filter(Boolean)
+      .join(', ');
   }
-  const query = searchQuery(track);
-  for (const base of bases) {
-    const searchUrl = `${base}/search/tracks?q=${encodeURIComponent(query)}&limit=20`;
+  if (Array.isArray(raw.artistNames)) return raw.artistNames.map(String).join(', ');
+  const single = raw.artist as RawHit | undefined;
+  return typeof single?.name === 'string' ? single.name : '';
+}
+
+export function hitFromRaw(raw: RawHit): MonoHit | null {
+  const id = raw.id === undefined || raw.id === null ? '' : String(raw.id);
+  if (!id) return null;
+  return {
+    id,
+    title: String(raw.title ?? ''),
+    artists: artistLine(raw),
+    duration: normaliseDuration(raw.duration),
+    isrc: typeof raw.isrc === 'string' ? raw.isrc : undefined,
+    audioQuality: typeof raw.audioQuality === 'string' ? raw.audioQuality : undefined,
+    bitDepth: typeof raw.bitDepth === 'number' ? raw.bitDepth : undefined,
+    sampleRate: typeof raw.sampleRate === 'number' ? raw.sampleRate : undefined,
+    playable: raw.playable !== false
+  };
+}
+
+/** FLAC's honest average ceiling: 2 channels × depth × rate. */
+function flacBitrate(depth: number, rate: number): number {
+  return Math.round((depth * rate * 2) / 1000);
+}
+
+/**
+ * CD (16/44.1) and hi-res (24/96) both map to `lossless`: this is one source, so
+ * the best master available wins instead of a second tier appearing in the UI.
+ */
+export function qualityFromHit(hit: MonoHit): QualityInfo | null {
+  const label = (hit.audioQuality ?? '').toUpperCase();
+  const hiRes = label.includes('HI_RES') || label.includes('HIRES') || (hit.bitDepth ?? 0) >= 24;
+  const depth = hit.bitDepth ?? (hiRes ? 24 : 16);
+  const rate = hit.sampleRate ?? (hiRes ? 96000 : 44100);
+  if (label.includes('LOSSLESS') || hit.bitDepth) {
+    return { codec: 'FLAC', sampleRate: rate, bitrate: flacBitrate(depth, rate), kind: 'lossless' };
+  }
+  if (label.includes('HIGH')) return { codec: 'AAC', sampleRate: 44100, bitrate: 320, kind: 'high' };
+  if (label.includes('LOW')) return { codec: 'AAC', sampleRate: 44100, bitrate: 96, kind: 'standard' };
+  return null; // not reported — the byte probe decides
+}
+
+/** Tie-break between equally confident hits: prefer the better master. */
+function qualityRank(hit: MonoHit): number {
+  const label = (hit.audioQuality ?? '').toUpperCase();
+  if (label.includes('HI_RES') || (hit.bitDepth ?? 0) >= 24) return 3;
+  if (label.includes('LOSSLESS') || hit.bitDepth) return 2;
+  if (label.includes('HIGH')) return 1;
+  return 0;
+}
+
+/**
+ * Byte probe for hosts that do not report the master's depth. HEAD gives the
+ * real file size, which over a known duration is an honest average bit-rate.
+ * A 405/501 only means HEAD is unimplemented — not that the file is missing.
+ */
+async function probeQuality(
+  url: string,
+  durationSec: number
+): Promise<{ quality: QualityInfo; dead: boolean }> {
+  let bitrateBps: number | undefined;
+  let dead = false;
+  try {
+    const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(6000) });
+    noteHostResult(url, head.status);
+    if (!head.ok && head.status !== 405 && head.status !== 501) dead = true;
+    const length = Number(head.headers.get('content-length') ?? 0);
+    if (head.ok && durationSec > 0 && length > 0) bitrateBps = (length * 8) / durationSec;
+  } catch (err) {
+    // the search answered but the file host did not — remember it, but still
+    // hand the stream over: a HEAD failure says nothing about the ranged GET
+    noteHostFailure(url, isHang(err));
+  }
+  // FLAC of 16/44.1 never averages below ~600 kbps
+  const lossless = (bitrateBps ?? 0) >= 600_000;
+  return {
+    dead,
+    quality: {
+      codec: lossless ? 'FLAC' : 'AAC',
+      sampleRate: (bitrateBps ?? 0) > HIRES_PCM_BITRATE ? 96000 : 44100,
+      bitrate: bitrateBps ? Math.round(bitrateBps / 1000) : lossless ? 1000 : 320,
+      kind: lossless ? 'lossless' : 'high'
+    }
+  };
+}
+
+/**
+ * Ask one host for matches in its own dialect. A user-supplied instance is
+ * retried in the other dialect when the first cannot answer in that shape —
+ * nothing tells us in advance which API a private host runs.
+ */
+async function searchHost(
+  ep: MonoEndpoint,
+  query: string
+): Promise<{ hits: MonoHit[]; dialect: MonoDialect } | null> {
+  const attempt = async (
+    dialect: MonoDialect
+  ): Promise<{ hits: MonoHit[]; dialect: MonoDialect } | null> => {
+    const url = monoSearchUrl({ base: ep.base, dialect }, query);
     try {
-      const res = await fetch(searchUrl, { signal: AbortSignal.timeout(10000) });
-      noteHostResult(searchUrl, res.status);
-      if (!res.ok) continue;
-      const j = (await res.json()) as { tracks?: MonoTrack[] };
-      // duration is in milliseconds here
-      const scored = (j.tracks ?? [])
-        .filter((t) => t.playable !== false)
-        .map((t) => {
-          const match = scoreCandidate(
-            {
-              title: t.title,
-              artists: (t.artistNames ?? []).join(', '),
-              duration: t.duration ? t.duration / 1000 : undefined,
-              isrc: t.isrc
-            },
-            track
-          );
-          return match ? { t, ...match } : null;
-        })
-        .filter((c): c is { t: MonoTrack; confidence: number; durationDelta?: number } => c !== null)
-        .sort((a, b) => b.confidence - a.confidence);
-      const best = scored[0];
-      if (!best || best.confidence < MIN_CONFIDENCE) {
-        console.log(
-          `[wavy] mono reject base=${base} best=${best ? best.confidence.toFixed(2) : 'none'}`
-        );
-        continue;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(6000)
+      });
+      noteHostResult(url, res.status);
+      if (!res.ok) {
+        console.log(`[wavy] lossless ${hostOf(ep.base)} [${dialect}] search=${res.status}`);
+        return null;
       }
-      const url = `${base}/track/${best.t.id}`;
-      // HEAD gives the real file size → honest sample-rate estimate
-      let lossless = true;
-      let bitrate: number | undefined;
-      const durMs = (track.duration ?? 0) * 1000;
-      try {
-        const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(10000) });
-        noteHostResult(url, head.status);
-        if (head.ok && durMs) {
-          bitrate = (Number(head.headers.get('content-length') ?? 0) * 8 * 1000) / durMs;
-          lossless = bitrate >= 600_000; // FLAC of 16/44.1 never averages below ~600kbps
-        }
-      } catch (err) {
-        // the search answered but the file host did not — remember it
-        noteHostFailure(url, isHang(err));
+      const body: unknown = await res.json().catch(() => null);
+      if (body === null) {
+        // an HTML page instead of JSON: this host speaks the other dialect
+        console.log(`[wavy] lossless ${hostOf(ep.base)} [${dialect}] not-json`);
+        return null;
       }
-      return {
-        url,
-        confidence: best.confidence,
-        durationDelta: best.durationDelta,
-        quality: {
-          codec: 'FLAC',
-          sampleRate: bitrate && bitrate > HIRES_PCM_BITRATE ? 96000 : 44100,
-          bitrate: bitrate ? Math.round(bitrate / 1000) : 1000,
-          kind: lossless ? 'lossless' : 'high'
-        },
-        source: 'monochrome'
-      };
+      const hits = monoHitsFromResponse(body)
+        .map(hitFromRaw)
+        .filter((h): h is MonoHit => h !== null && h.playable !== false);
+      return { hits, dialect };
     } catch (err) {
       // hung or unreachable: open the breaker so the next track goes straight
       // to JioSaavn instead of waiting out this timeout again
-      noteHostFailure(searchUrl, isHang(err));
+      noteHostFailure(url, isHang(err));
+      return null;
     }
+  };
+
+  const first = await attempt(ep.dialect);
+  if (first || !ep.auto) return first;
+  return attempt(ep.dialect === 'hifi' ? 'monochrome' : 'hifi');
+}
+
+/**
+ * One source, many hosts: walk the pool in preference order and take the first
+ * confident match. An instance holding only a lossy copy is remembered as a
+ * fallback while the rest of the pool is asked for the lossless one.
+ */
+async function monochromeResolve(
+  track: {
+    videoId: string;
+    title: string;
+    author: string;
+    album?: string;
+    duration?: number;
+    isrc?: string;
+  },
+  customBase?: string
+): Promise<ResolvedStream | null> {
+  const pool = await monoEndpoints(customBase);
+  const endpoints = pool.filter((ep) => !hostDown(ep.base));
+  if (!endpoints.length) {
+    console.log(
+      `[wavy] lossless skipped — ${pool.length ? 'every host in cooldown' : 'empty pool'}`
+    );
+    return null;
   }
-  return null;
+  const query = searchQuery(track);
+  let lossy: ResolvedStream | null = null;
+
+  for (const ep of endpoints.slice(0, MAX_HOSTS_PER_RESOLVE)) {
+    const host = hostOf(ep.base);
+    const found = await searchHost(ep, query);
+    if (!found) continue;
+    const { hits, dialect } = found;
+
+    const scored = hits
+      .map((hit) => {
+        const match = scoreCandidate(
+          { title: hit.title, artists: hit.artists, duration: hit.duration, isrc: hit.isrc },
+          track
+        );
+        return match ? { hit, ...match } : null;
+      })
+      .filter((c): c is { hit: MonoHit; confidence: number; durationDelta?: number } => c !== null)
+      // equally confident hits differ only by which master the host holds
+      .sort((a, b) => b.confidence - a.confidence || qualityRank(b.hit) - qualityRank(a.hit));
+
+    const best = scored[0];
+    if (!best || best.confidence < MIN_CONFIDENCE) {
+      console.log(
+        `[wavy] lossless ${host} [${dialect}] reject best=${best ? best.confidence.toFixed(2) : 'none'}`
+      );
+      continue;
+    }
+
+    const url = monoStreamUrl({ base: ep.base, dialect }, best.hit.id);
+    let quality = qualityFromHit(best.hit);
+    if (!quality) {
+      const probe = await probeQuality(url, best.hit.duration ?? track.duration ?? 0);
+      if (probe.dead) continue;
+      quality = probe.quality;
+    }
+
+    const resolved: ResolvedStream = {
+      url,
+      confidence: best.confidence,
+      durationDelta: best.durationDelta,
+      quality,
+      source: 'monochrome'
+    };
+    if (quality.kind !== 'lossless') {
+      lossy ??= resolved;
+      console.log(
+        `[wavy] lossless ${host} [${dialect}] only ${quality.codec} ${quality.bitrate}k — asking the rest of the pool`
+      );
+      continue;
+    }
+    console.log(
+      `[wavy] lossless ${host} [${dialect}] conf=${best.confidence.toFixed(2)} → ${quality.codec} ${quality.sampleRate / 1000}kHz ${quality.bitrate}k`
+    );
+    return resolved;
+  }
+  if (!lossy) {
+    console.log(
+      `[wavy] lossless missed across ${Math.min(endpoints.length, MAX_HOSTS_PER_RESOLVE)} host(s)`
+    );
+  }
+  return lossy;
 }
 
 /* ---------------------------------------------------------------- jiosaavn */
@@ -389,15 +690,18 @@ async function jiosaavnResolve(track: {
 /* ---------------------------------------------------------------- registry */
 
 export const STREAM_SOURCES: StreamSource[] = [
-  { id: 'monochrome', name: 'Monochrome', note: 'lossless FLAC', resolve: monochromeResolve },
+  // one source, the whole community pool: CD and hi-res FLAC, whichever host
+  // answers first with a confident match
+  { id: 'monochrome', name: 'Lossless', note: 'CD & hi-res FLAC', resolve: monochromeResolve },
   { id: 'jiosaavn', name: 'JioSaavn', note: '320 kbps AAC', resolve: jiosaavnResolve }
 ];
 
 export async function resolveFromSource(
   source: string,
-  track: { videoId: string; title: string; author: string; album?: string; duration?: number }
+  track: { videoId: string; title: string; author: string; album?: string; duration?: number },
+  opts: { losslessBase?: string } = {}
 ): Promise<ResolvedStream | null> {
   if (source === 'jiosaavn') return jiosaavnResolve(track);
-  if (source === 'monochrome') return monochromeResolve(track);
+  if (source === 'monochrome') return monochromeResolve(track, opts.losslessBase);
   return null;
 }
