@@ -253,40 +253,59 @@
 
 /* ---------------------------------------------------------------- disc */
 
-.np-disc-wrap {
-  --disc: clamp(210px, 34vh, 380px);
+.np-art {
+  --art: clamp(200px, 32vh, 360px);
   position: relative;
-  width: var(--disc);
-  height: var(--disc);
+  width: var(--art);
+  height: var(--art);
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
+  isolation: isolate;
 }
 
-.np-disc-wrap::before {
-  content: "";
+/* The light the sleeve throws: the same cover, overscaled and blurred, spreading
+   past the frame. The mask keeps it from ending in a hard square of its own. */
+.np-art-bloom {
   position: absolute;
-  inset: -18%;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 50%, transparent 72%);
-  filter: blur(26px);
+  inset: -16%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.62;
+  filter: blur(34px) saturate(1.45);
+  transform: translateZ(0);
+  mask-image: radial-gradient(closest-side, #000 40%, rgba(0, 0, 0, 0.55) 74%, transparent 100%);
+  -webkit-mask-image: radial-gradient(closest-side, #000 40%, rgba(0, 0, 0, 0.55) 74%, transparent 100%);
 }
 
-.np-disc {
+.np-art-bloom-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 26px; }
+
+.np-art-frame {
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: 16px;
   overflow: hidden;
+  background: #0a0910;
   box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.55),
-    0 8px 24px rgba(0, 0, 0, 0.4),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  will-change: transform;
+    0 46px 86px -32px rgba(0, 0, 0, 0.95),
+    0 14px 30px -14px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.075);
   transform: translateZ(0);
 }
 
-.np-disc-art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.np-art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* A hairline of light along the top edge and a shadow pooling at the bottom:
+   the two cues that read a flat image as a physical object on a surface. */
+.np-art-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -70px 90px -62px rgba(0, 0, 0, 0.8);
+}
 
 /* The burn canvas covers the label while a track change is consumed. It only
    exists for the length of the transition, then goes fully transparent so the
@@ -305,26 +324,26 @@
 
 .np-disc-burn.is-burning { opacity: 1; }
 
-/* Fire needs somewhere to glow. The halo sits outside the disc's circular clip
-   so the light spills into the room, then fades before the burn finishes. */
-.np-disc-wrap::after {
+/* Fire needs somewhere to glow. The halo sits outside the frame's clip so the
+   light spills into the room, then fades before the burn finishes. */
+.np-art::after {
   content: "";
   position: absolute;
-  inset: -14%;
-  border-radius: 50%;
+  inset: -12%;
+  border-radius: 26px;
   pointer-events: none;
   opacity: 0;
   background: radial-gradient(
     circle,
-    rgba(255, 132, 44, 0.55) 0%,
-    rgba(255, 62, 12, 0.32) 42%,
-    rgba(255, 40, 0, 0) 72%
+    rgba(255, 132, 44, 0.5) 0%,
+    rgba(255, 62, 12, 0.28) 44%,
+    rgba(255, 40, 0, 0) 74%
   );
-  filter: blur(30px);
+  filter: blur(34px);
   mix-blend-mode: screen;
 }
 
-.np-disc-wrap.is-burning::after { animation: np-ember-halo 1250ms ease-out; }
+.np-art.is-burning::after { animation: np-ember-halo 1250ms ease-out; }
 
 @keyframes np-ember-halo {
   0% { opacity: 0; transform: scale(0.9); }
@@ -333,66 +352,7 @@
   100% { opacity: 0; transform: scale(1.08); }
 }
 
-:root[data-theme='light'] .np-disc-wrap.is-burning::after { display: none; }
-
-.np-disc-grooves {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: repeating-radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.2) 0 1px, transparent 1px 4px);
-  opacity: 0.5;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-}
-
-.np-disc-grooves::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle, transparent 0 34%, rgba(0, 0, 0, 0.16) 68%, rgba(0, 0, 0, 0.55) 100%);
-}
-
-.np-disc-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 33%;
-  height: 33%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.06);
-  pointer-events: none;
-}
-
-.np-disc-hole {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 7%;
-  height: 7%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: #08070b;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 0 8px rgba(0, 0, 0, 0.8);
-  pointer-events: none;
-}
-
-/* Fixed specular band: the light stays put while the record turns under it. */
-.np-disc-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  pointer-events: none;
-  background: conic-gradient(from 205deg, transparent 0deg, rgba(255, 255, 255, 0.18) 32deg, transparent 74deg, transparent 190deg, rgba(255, 255, 255, 0.1) 236deg, transparent 296deg);
-  mask-image: radial-gradient(circle, transparent 0 16%, #000 34%, #000 100%);
-  -webkit-mask-image: radial-gradient(circle, transparent 0 16%, #000 34%, #000 100%);
-  mix-blend-mode: screen;
-  opacity: 0.7;
-}
-
-/* -------------------------------------------------------------- head */
+:root[data-theme='light'] .np-art.is-burning::after { display: none; }
 
 .np-title-row {
   display: flex;
@@ -699,11 +659,11 @@
   transition: width 460ms var(--np-ease), opacity 240ms ease;
 }
 
-.np-card.has-lyrics .np-rail { width: clamp(280px, 26vw, 400px); opacity: 1; }
+.np-card.has-lyrics .np-rail { width: clamp(300px, 27vw, 430px); opacity: 1; }
 
 .np-rail-inner {
   position: relative;
-  width: clamp(280px, 26vw, 400px);
+  width: clamp(300px, 27vw, 430px);
   height: 100%;
   min-height: 0;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -746,7 +706,7 @@
 .np-rail .lyrics-list { padding: 0 10px 0 0; }
 
 .np-rail .lyrics-line {
-  height: 80px;
+  height: 100px;
   color: var(--np-text);
   font-size: clamp(17px, 2.1vh, 22px);
   /* the wash runs under the words now, so they need their own separation */
@@ -924,15 +884,12 @@
 .player-mini-art {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: 9px;
   object-fit: cover;
   flex: 0 0 auto;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
-.player-mini-art.is-spinning { animation: np-mini-spin 28s linear infinite; }
-
-@keyframes np-mini-spin { to { transform: rotate(360deg); } }
 
 .player-mini-meta { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 
@@ -1031,22 +988,22 @@
 /* ------------------------------------------------------------ responsive */
 
 @media (max-width: 1060px) {
-  .np-card.has-lyrics .np-disc-wrap { display: none; }
+  .np-card.has-lyrics .np-art { display: none; }
 }
 
 @media (max-width: 980px) {
   .np-stage { padding: 8px 22px 26px; }
   .np-card { width: calc(100vw - 76px); padding: 28px; }
   .np-card.has-lyrics { width: calc(100vw - 60px); padding-left: 28px; padding-right: 28px; }
-  .np-disc-wrap { --disc: 250px; }
-  .np-card.has-lyrics .np-rail { width: clamp(250px, 32vw, 320px); }
-  .np-rail-inner { width: clamp(250px, 32vw, 320px); padding-left: 24px; }
+  .np-art { --art: 250px; }
+  .np-card.has-lyrics .np-rail { width: clamp(270px, 34vw, 350px); }
+  .np-rail-inner { width: clamp(270px, 34vw, 350px); padding-left: 24px; }
   .np-title { font-size: clamp(24px, 3.2vh, 30px); }
 }
 
 @media (max-width: 760px) {
-  .np-card.has-lyrics .np-rail { width: 240px; }
-  .np-rail-inner { width: 240px; padding-left: 20px; }
+  .np-card.has-lyrics .np-rail { width: 258px; }
+  .np-rail-inner { width: 258px; padding-left: 20px; }
 }
 
 @media (max-height: 720px) {
@@ -1060,7 +1017,7 @@
   .np-icon-btn.np-skip { width: 42px; height: 42px; }
   .np-icon-btn { width: 38px; height: 38px; }
   .np-bottom { margin-top: 14px; }
-  .np-disc-wrap { --disc: clamp(170px, 29vh, 240px); }
+  .np-art { --art: clamp(170px, 29vh, 240px); }
   .np-byline { margin-top: 6px; font-size: 12.5px; }
 }
 
@@ -1116,7 +1073,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .np-bg-flow-a, .np-bg-flow-b, .np-bg-sheen { animation: none !important; }
-  .np-card, .np-rail, .player-mini-art.is-spinning {
+  .np-card, .np-rail {
     animation: none !important;
     transition: none !important;
   }

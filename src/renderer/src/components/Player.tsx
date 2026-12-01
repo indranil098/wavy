@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { AnimatePresence, motion, useAnimationFrame, useMotionValue, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import {
   ChevronDown,
@@ -32,7 +32,7 @@ import { SPRING, SmartArt, SliderCore, fmtTime } from './playerKit';
 
 // fallback only — the live line box is measured from the DOM (the rail's type
 // scale moves with the viewport), and the scroll anchor is computed from it
-const LINE_STEP = 80;
+const LINE_STEP = 100;
 
 function LyricsSourcePicker() {
   const providers = useStore((s) => s.providers);
@@ -436,31 +436,22 @@ function NpButton({
 /* ------------------------------------------------------------------ pieces */
 
 /**
- * The record. Rotation is driven from the audio clock's own rAF rather than a
- * CSS animation so it can freeze exactly where it is when playback pauses —
- * and never starts at all for reduced-motion listeners.
+ * The cover, square and still — a sleeve set down on the page rather than a
+ * record turning under a needle. The same art, blurred and overscaled, spills
+ * out behind the frame so the sleeve sits in light instead of on a flat page.
  */
-function Vinyl({ track, spinning }: { track: Track; spinning: boolean }) {
-  const reduce = useReducedMotion();
-  const rotate = useMotionValue(0);
+function CoverArt({ track }: { track: Track }) {
   const [burning, setBurning] = useState(false);
-  const DEGREES_PER_SECOND = 9; // 40 seconds per revolution
-
-  useAnimationFrame((_, delta) => {
-    if (!spinning || reduce) return;
-    const step = (Math.min(delta, 64) / 1000) * DEGREES_PER_SECOND;
-    rotate.set((rotate.get() + step) % 360);
-  });
 
   return (
-    <div className={`np-disc-wrap${burning ? ' is-burning' : ''}`} onContextMenu={(e) => e.preventDefault()}>
-      <motion.div className="np-disc" style={{ rotate }}>
-        <BurnArt track={track} className="np-disc-art" onBurning={setBurning} />
-        <div className="np-disc-grooves" />
-        <div className="np-disc-ring" />
-        <div className="np-disc-hole" />
-      </motion.div>
-      <div className="np-disc-sheen" />
+    <div className={`np-art${burning ? ' is-burning' : ''}`} onContextMenu={(e) => e.preventDefault()}>
+      <div className="np-art-bloom" aria-hidden="true">
+        <SmartArt track={track} className="np-art-bloom-img" />
+      </div>
+      <div className="np-art-frame">
+        <BurnArt track={track} className="np-art-img" onBurning={setBurning} />
+        <span className="np-art-edge" aria-hidden="true" />
+      </div>
     </div>
   );
 }
@@ -812,7 +803,7 @@ export function Player() {
         {!expanded && !pipOpen && <MiniLyrics />}
         <div className="player-mini-top">
           {!expanded && !pipOpen && (
-            <SmartArt track={track} className={`player-mini-art${playing ? ' is-spinning' : ''}`} />
+            <SmartArt track={track} className="player-mini-art" />
           )}
           <div className="player-mini-meta">
             <span className="player-mini-title">{track.title}</span>
@@ -967,7 +958,7 @@ export function Player() {
             aria-label="Now playing"
           >
             <div className="np-player flex min-w-0 flex-1 items-center">
-              <Vinyl track={track} spinning={expanded && playing} />
+              <CoverArt track={track} />
 
               <div className="np-readout flex min-w-0 flex-1 flex-col justify-center">
                 <div className="np-meta" onContextMenu={openCurrentMenu}>
