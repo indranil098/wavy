@@ -23,9 +23,9 @@ body { overflow: hidden; }
 }
 
 .pip-card {
-  --pip-text: #f6f5fa;
-  --pip-dim: rgba(246, 245, 250, 0.62);
-  --pip-faint: rgba(246, 245, 250, 0.38);
+  --pip-text: #ffffff;
+  --pip-dim: rgba(255, 255, 255, 0.95);
+  --pip-faint: rgba(255, 255, 255, 0.92);
   --pip-line: rgba(255, 255, 255, 0.09);
   --pip-line-strong: rgba(255, 255, 255, 0.15);
   position: relative;
@@ -439,7 +439,7 @@ html.pip-preview body { min-height: 100vh; }
 html.pip-preview #root { display: flex; align-items: flex-start; justify-content: center; min-height: 100vh; padding: 24px 0; box-sizing: border-box; }
 html.pip-preview .pip-shell { padding-top: 0; }
 
-.pip-bridge-missing { display: grid; place-items: center; min-height: 180px; color: #f6f5fa; font-family: var(--font-display); font-size: 13px; }
+.pip-bridge-missing { display: grid; place-items: center; min-height: 180px; color: #ffffff; font-family: var(--font-display); font-size: 13px; }
 
 /* --------------------------------------------------------------- motion */
 

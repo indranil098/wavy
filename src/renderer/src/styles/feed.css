@@ -197,7 +197,7 @@
   font-size: 13px;
   line-height: 16px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.94);
 }
 .hf-pick-title {
   display: -webkit-box;
@@ -212,7 +212,7 @@
 .hf-pick-sub {
   font-size: 13px;
   line-height: 16px;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(255, 255, 255, 0.94);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -419,7 +419,7 @@
   letter-spacing: -0.2px;
   color: #fff;
 }
-.hf-recent-card-cap .hf-recent-sub { color: rgba(255, 255, 255, 0.72); }
+.hf-recent-card-cap .hf-recent-sub { color: rgba(255, 255, 255, 0.94); }
 
 /* ---- sign-in prompt ---- */
 .hf-signin { padding: 8px 0 18px; }
@@ -454,7 +454,7 @@
   position: relative;
   margin-top: 4px;
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.74);
+  color: rgba(255, 255, 255, 0.94);
 }
 .hf-signin-btn {
   position: relative;

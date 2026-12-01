@@ -19,9 +19,9 @@
   --blur: 24px;
 
   /* text */
-  --text: #eceaf2;
-  --text-dim: #a2a2b0;
-  --text-faint: #6b6b7a;
+  --text: #ffffff;
+  --text-dim: rgba(255, 255, 255, 0.94);
+  --text-faint: rgba(255, 255, 255, 0.9);
 
   /* accent — one fixed neutral, never sampled from artwork */
   --accent: #ffffff;
