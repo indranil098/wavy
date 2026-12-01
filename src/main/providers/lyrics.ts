@@ -73,11 +73,38 @@ async function autoFetch(q: LyricsQuery): Promise<{ lines: LyricLine[] | null; f
 }
 
 /**
+ * The card's spinner has nowhere else to go: if the chain is still hunting
+ * after twelve seconds it answers "nothing timed", and the renderer settles on
+ * a plain line instead of an animation that never stops.
+ */
+export async function getLyrics(
+  input: {
+    videoId: string;
+    title: string;
+    author: string;
+    album?: string;
+    duration?: number;
+  },
+  provider = 'auto',
+  apiKey?: string
+): Promise<LyricLine[] | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), 12000);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([resolveLyrics(input, provider, apiKey), deadline]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+/**
  * Fetch lyrics for a track.
  * provider: 'auto' (chain every source in order, word-level first) or a source id
  * like 'kugou' | 'unison' | 'binimum' | 'lrcred' | 'simpmusic' | 'paxsenix' | 'betterlyrics' | 'lrclib' | 'youtube'.
  */
-export async function getLyrics(
+async function resolveLyrics(
   input: {
     videoId: string;
     title: string;

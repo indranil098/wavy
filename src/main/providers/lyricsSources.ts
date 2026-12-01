@@ -11,6 +11,15 @@ import {
 } from './lyricsUtil';
 import { fetchYouTubeMusicLyrics } from './youtubeLyrics';
 
+/**
+ * A lyric source that stops answering must not hold the chain open: the card's
+ * spinner has no escape hatch of its own. Four seconds is generous for a JSON
+ * answer and short enough that a dead host costs one beat of the search.
+ */
+const SOURCE_TIMEOUT = 4500;
+const fetchT = (url: string, init: RequestInit = {}): Promise<Response> =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(SOURCE_TIMEOUT) });
+
 /* ------------------------------------------------------------------ unison */
 
 /** Community word-timed lyrics keyed by the exact YouTube videoId (better-lyrics/unison). */
@@ -22,7 +31,7 @@ const unison: LyricsSource = {
   note: 'crowdsourced, keyed by YouTube videoId',
   async fetch(q) {
     try {
-      const res = await fetch(`https://unison.betterlyrics.org/lyrics?v=${encodeURIComponent(q.videoId)}`, {
+      const res = await fetchT(`https://unison.betterlyrics.org/lyrics?v=${encodeURIComponent(q.videoId)}`, {
         headers: { 'User-Agent': UA, Accept: 'application/json' }
       });
       if (!res.ok) return null;
@@ -61,7 +70,7 @@ interface KugouCandidate {
 }
 
 async function kugouJson(url: string): Promise<unknown> {
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  const res = await fetchT(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`kugou ${res.status}`);
   return res.json();
 }
@@ -190,7 +199,7 @@ interface BinimumHit {
 async function binimumSearch(q: LyricsQuery): Promise<BinimumHit[]> {
   const params = new URLSearchParams({ track: q.title, artist: q.author });
   if (q.duration) params.set('duration', String(Math.round(q.duration)));
-  const res = await fetch(`https://lyrics-api.binimum.org/get?${params}`, { headers: { 'User-Agent': UA } });
+  const res = await fetchT(`https://lyrics-api.binimum.org/get?${params}`, { headers: { 'User-Agent': UA } });
   if (!res.ok) return [];
   const j = (await res.json()) as { results?: BinimumHit[] };
   return j.results ?? [];
@@ -222,7 +231,7 @@ const binimum: LyricsSource = {
       if (!hit) return null;
       const url = hit.lyricsUrl ?? (hit.isrc ? `https://lrc.red/s/${hit.isrc}.ttml` : null);
       if (!url) return null;
-      const res = await fetch(url, { headers: { 'User-Agent': UA } });
+      const res = await fetchT(url, { headers: { 'User-Agent': UA } });
       if (!res.ok) return null;
       const raw = await res.text();
       const lines = raw.includes('<tt') || raw.includes('<span') ? parseTtml(raw) : parseLrc(raw);
@@ -245,12 +254,12 @@ const lrcred: LyricsSource = {
       const hits = await binimumSearch(q);
       const hit = hits.find((h) => h.isrc && Math.abs((h.duration ?? 0) - (q.duration ?? h.duration)) <= 3) ?? hits[0];
       if (!hit?.isrc) return null;
-      const res = await fetch(`https://lrc.red/s/${hit.isrc}.ttml`, { headers: { 'User-Agent': UA } });
+      const res = await fetchT(`https://lrc.red/s/${hit.isrc}.ttml`, { headers: { 'User-Agent': UA } });
       if (!res.ok) return null;
       const raw = await res.text();
       const lines = parseTtml(raw);
       if (lines.length) return lines;
-      const alt = await fetch(`https://lrc.red/s/${hit.isrc}.lrc`, { headers: { 'User-Agent': UA } });
+      const alt = await fetchT(`https://lrc.red/s/${hit.isrc}.lrc`, { headers: { 'User-Agent': UA } });
       if (!alt.ok) return null;
       const lrcLines = parseLrc(await alt.text());
       return lrcLines.length ? lrcLines : null;
@@ -278,7 +287,7 @@ const simpmusic: LyricsSource = {
   note: 'crowdsourced LRC indexed directly by YouTube videoId',
   async fetch(q) {
     try {
-      const res = await fetch(`https://api-lyrics.simpmusic.org/v1/${encodeURIComponent(q.videoId)}`, {
+      const res = await fetchT(`https://api-lyrics.simpmusic.org/v1/${encodeURIComponent(q.videoId)}`, {
         headers: { 'User-Agent': UA, Accept: 'application/json' }
       });
       if (!res.ok) return null;
@@ -312,7 +321,7 @@ const paxsenix: LyricsSource = {
   note: 'multi-backend (Apple → NetEase → Musixmatch) — service was down during integration, shape may need adjusting',
   async fetch(q) {
     try {
-      const s = await fetch(
+      const s = await fetchT(
         `https://lyrics.paxsenix.org/lyrics/searchSong?q=${encodeURIComponent(`${q.title} ${q.author}`)}`,
         { headers: { 'User-Agent': UA, Accept: 'application/json' } }
       );
@@ -321,7 +330,7 @@ const paxsenix: LyricsSource = {
       const hit = hits?.[0];
       const id = hit?.appleMusicId ?? hit?.id;
       if (!id) return null;
-      const r = await fetch(`https://lyrics.paxsenix.org/lyrics/getTTMLLyrics?id=${id}`, {
+      const r = await fetchT(`https://lyrics.paxsenix.org/lyrics/getTTMLLyrics?id=${id}`, {
         headers: { 'User-Agent': UA, Accept: 'application/json' }
       });
       if (!r.ok) return null;
@@ -349,7 +358,7 @@ const betterlyrics: LyricsSource = {
       if (q.duration) params.set('duration', String(Math.round(q.duration)));
       const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'application/json' };
       if (q.apiKey) headers['X-API-Key'] = q.apiKey;
-      const res = await fetch(`https://lyrics-api.boidu.dev/getLyrics?${params}`, { headers });
+      const res = await fetchT(`https://lyrics-api.boidu.dev/getLyrics?${params}`, { headers });
       if (!res.ok) return null;
       const j = (await res.json()) as { ttml?: string; lyrics?: string; error?: string };
       if (j.error || (!j.ttml && !j.lyrics)) return null;
@@ -420,14 +429,14 @@ const lrclib: LyricsSource = {
       const params = new URLSearchParams({ artist_name: q.author, track_name: title });
       if (q.album) params.set('album_name', q.album);
       if (q.duration) params.set('duration', String(Math.round(q.duration)));
-      let res = await fetch(`https://lrclib.net/api/get?${params}`, { headers: { 'User-Agent': UA } });
+      let res = await fetchT(`https://lrclib.net/api/get?${params}`, { headers: { 'User-Agent': UA } });
       if (res.ok) {
         const rec = (await res.json()) as LrcRecord;
         const lines = linesOfLrc(rec);
         if (lines?.length) return lines;
       }
 
-      res = await fetch(
+      res = await fetchT(
         `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(q.author)}`,
         { headers: { 'User-Agent': UA } }
       );
@@ -437,7 +446,7 @@ const lrclib: LyricsSource = {
         if (lines?.length) return lines;
       }
 
-      res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${q.author}`)}`, {
+      res = await fetchT(`https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${q.author}`)}`, {
         headers: { 'User-Agent': UA }
       });
       if (res.ok) {

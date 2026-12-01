@@ -287,22 +287,6 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
         transition={SPRING}
         aria-label='Picture-in-picture player'
       >
-        <div className='pip-wash' aria-hidden='true'>
-          <AnimatePresence initial={false}>
-            <motion.div
-              key={track.videoId}
-              className='pip-wash-art'
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.55, ease: 'easeOut' }}
-            >
-              <SmartArt track={track} className='pip-bg-art' />
-            </motion.div>
-          </AnimatePresence>
-          <span className='pip-wash-veil' />
-        </div>
-
         <header className='pip-head'>
           <span className='pip-grip' aria-hidden='true'>
             <GripHorizontal size={13} />

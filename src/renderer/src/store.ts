@@ -502,6 +502,12 @@ async function load(track: Track) {
     error: undefined
   });
   ensureUpcoming(track);
+
+  // Lyrics belong to the track, not to the fact that it is audible: a restored
+  // session sits paused at 0:00, and the card used to sit on "Looking for lyrics…"
+  // until someone pressed play. Fire-and-forget, so it never delays the music.
+  fetchLyrics(track);
+
   try {
     const info = await window.wavy.resolve({
       videoId: track.videoId,
@@ -569,9 +575,6 @@ async function load(track: Track) {
       if (remaining <= 2) void s.refillStation();
     }
 
-    // lyrics — fetched after playback starts so they never block music
-    const latest = useStore.getState().recents[0];
-    fetchLyrics(latest?.videoId === track.videoId ? latest : track);
   } catch (err) {
     console.error('[wavy] load failed:', err);
     // User pressing pause before src loads aborts play() — not an error worth showing
@@ -1458,6 +1461,13 @@ void (async () => {
       state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
     }
     useStore.setState(state);
+    // A restored session is paused at 0:00, so nothing had asked for lyrics yet
+    // and the card sat on "Looking for lyrics…" until someone pressed play.
+    {
+      const s = useStore.getState();
+      const restored = s.queue[s.index];
+      if (restored) fetchLyrics(restored);
+    }
     // restore the motion speed multiplier to the CSS layer too
     document.documentElement.style.setProperty('--speed', String(useStore.getState().motionSpeed));
     if (localStorage.getItem('wavy-likes')) localStorage.removeItem('wavy-likes');
