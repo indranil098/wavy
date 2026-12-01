@@ -11,6 +11,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
 import java.util.Locale
@@ -52,22 +53,50 @@ object Streams {
 
     suspend fun resolveCached(videoId: String): ResolvedStream {
         synchronized(cache) { cache[videoId] }?.let { return it }
-        val stream = resolve(videoId)
+        val stream = resolve(videoId, keep = false)
         synchronized(cache) { cache[videoId] = stream }
         return stream
     }
 
-    suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) {
+    /**
+     * The stream worth keeping: a kept track is for listening offline, not for measuring the
+     * ceiling of the codec, and the middle band is roughly half the bytes of the top one — which
+     * on a phone connection is the difference between a queue that keeps overnight and one that
+     * keeps over lunch.
+     */
+    private val keepCache = object : LinkedHashMap<String, ResolvedStream>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedStream>) = size > 6
+    }
+
+    suspend fun resolveKeep(videoId: String): ResolvedStream {
+        synchronized(keepCache) { keepCache[videoId] }?.let { return it }
+        val stream = resolve(videoId, keep = true)
+        synchronized(keepCache) { keepCache[videoId] = stream }
+        return stream
+    }
+
+    /** The lighter of the real audio streams, falling back to whatever exists. */
+    private fun pickForKeep(streams: List<AudioStream>): AudioStream? {
+        val usable = streams.filter { it.isUrl && !it.content.isNullOrBlank() }
+        return usable.filter { it.averageBitrate in 90..170 }.maxByOrNull { it.averageBitrate }
+            ?: usable.filter { it.averageBitrate >= 90 }.minByOrNull { it.averageBitrate }
+            ?: usable.maxByOrNull { it.averageBitrate }
+    }
+
+    suspend fun resolve(videoId: String, keep: Boolean = false): ResolvedStream = withContext(Dispatchers.IO) {
         start()
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, "https://music.youtube.com/watch?v=$videoId")
         } catch (t: Throwable) {
             throw IOException("resolve failed: ${t.javaClass.simpleName}: ${t.message}", t)
         }
-        val audio = info.audioStreams
-            .filter { it.isUrl && !it.content.isNullOrBlank() }
-            .maxByOrNull { it.averageBitrate }
-            ?: throw IOException("no playable audio stream")
+        val audio = if (keep) {
+            pickForKeep(info.audioStreams)
+        } else {
+            info.audioStreams
+                .filter { it.isUrl && !it.content.isNullOrBlank() }
+                .maxByOrNull { it.averageBitrate }
+        } ?: throw IOException("no playable audio stream")
         ResolvedStream(
             url = audio.content,
             mimeType = audio.format?.mimeType ?: "audio/mp4",

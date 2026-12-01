@@ -2,6 +2,9 @@ package dev.wavy.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,6 +27,13 @@ object Downloads {
     @Volatile private var prefs: SharedPreferences? = null
     @Volatile private var root: File? = null
 
+    /**
+     * What is on the phone right now, as state: the queue marks its rows from here instead of
+     * parsing the preferences file once per row per frame.
+     */
+    var keptIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -36,6 +46,7 @@ object Downloads {
         // halves of downloads that never finished are not worth keeping
         dir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
         root = dir
+        keptIds = all().map { it.videoId }.toSet()
     }
 
     /** Only entries whose file is still on disk: a listing can never point at nothing. */
@@ -45,7 +56,7 @@ object Downloads {
 
     fun bytes(): Long = read().sumOf { it.size }
 
-    fun has(videoId: String): Boolean = read().any { it.hit.videoId == videoId }
+    fun has(videoId: String): Boolean = videoId in keptIds
 
     /** The file for a track, but only if it is still there and not empty. */
     fun fileFor(videoId: String): File? {
@@ -72,10 +83,15 @@ object Downloads {
             if (!partial.renameTo(target)) throw IOException("could not keep the file")
         } catch (t: Throwable) {
             partial.delete()
+            android.util.Log.i(
+                "WavyKeeps",
+                "keep failed for ${hit.videoId}: ${t.javaClass.simpleName}: ${t.message}",
+            )
             return@withContext false
         }
         val entry = Entry(hit, name, target.length())
         write(listOf(entry) + read().filterNot { it.hit.videoId == hit.videoId })
+        keptIds = keptIds + hit.videoId
         LibraryRevision.bump()
         true
     }
@@ -85,6 +101,7 @@ object Downloads {
         val entry = entries.firstOrNull { it.hit.videoId == videoId } ?: return
         root?.let { File(it, entry.file).delete() }
         write(entries.filterNot { it.hit.videoId == videoId })
+        keptIds = keptIds - videoId
         LibraryRevision.bump()
     }
 

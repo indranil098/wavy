@@ -78,7 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
+import dev.wavy.mobile.data.Downloads
 import dev.wavy.mobile.data.Innertube
+import dev.wavy.mobile.data.Keeps
 import dev.wavy.mobile.data.Settings
 import dev.wavy.mobile.ui.WavyIcons
 import dev.wavy.mobile.ui.glass.GlassPanel
@@ -617,6 +619,8 @@ private fun QueuePage(
                 style = WavyType.caption,
                 color = WavyColors.textFaint,
             )
+            Spacer(Modifier.width(10.dp))
+            KeepPill(queue)
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -638,6 +642,53 @@ private fun QueuePage(
                 AutoMixCard()
             }
         }
+    }
+}
+
+/**
+ * Keeping a queue lives in its header, because it is the queue that gets kept, not just the track
+ * on screen. While the queue is being written the same pill turns into the count and the way to
+ * stop after the track in flight.
+ */
+@Composable
+private fun KeepPill(queue: List<Innertube.Hit>) {
+    val pending = Keeps.pending(queue)
+    val label: String
+    val icon: ImageVector
+    val action: (() -> Unit)?
+    when {
+        Keeps.running -> {
+            label = "${Keeps.done.coerceAtMost(Keeps.total)} / ${Keeps.total}"
+            icon = WavyIcons.Close
+            action = { Keeps.cancel() }
+        }
+        pending == 0 && queue.isNotEmpty() -> {
+            label = "ON PHONE"
+            icon = WavyIcons.Downloaded
+            action = null
+        }
+        queue.isEmpty() -> return
+        else -> {
+            label = if (pending >= queue.size) "KEEP ALL" else "KEEP $pending"
+            icon = WavyIcons.Download
+            action = { Keeps.start(queue) }
+        }
+    }
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(WavyColors.surface2.copy(alpha = 0.55f))
+            .then(if (action != null) Modifier.clickable(onClick = action) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = WavyColors.textFaint, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            style = WavyType.overline.copy(letterSpacing = 1.3.sp),
+            color = WavyColors.textFaint,
+        )
     }
 }
 
@@ -767,7 +818,22 @@ private fun QueueRow(hit: Innertube.Hit, index: Int, active: Boolean, onClick: (
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (active) {
+        if (hit.videoId in Downloads.keptIds) {
+            Icon(
+                WavyIcons.Downloaded,
+                contentDescription = "On the phone",
+                tint = WavyColors.textFaint.copy(alpha = 0.75f),
+                modifier = Modifier.size(15.dp),
+            )
+            if (active) Spacer(Modifier.width(6.dp))
+        }
+        if (Keeps.currentId == hit.videoId) {
+            Text(
+                "KEEPING",
+                style = WavyType.overline.copy(letterSpacing = 1.2.sp),
+                color = WavyColors.textFaint,
+            )
+        } else if (active) {
             Text("▶", style = WavyType.caption, color = WavyColors.text)
         }
     }

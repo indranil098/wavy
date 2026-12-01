@@ -304,7 +304,7 @@ fun WavyApp() {
                     } else {
                         scope.launch {
                             downloading = true
-                            val stream = runCatching { Streams.resolveCached(hit.videoId) }.getOrNull()
+                            val stream = runCatching { Streams.resolveKeep(hit.videoId) }.getOrNull()
                             val kept = stream != null && Downloads.save(hit, stream.url)
                             downloading = false
                             downloaded = kept

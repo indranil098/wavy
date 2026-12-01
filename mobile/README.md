@@ -8,8 +8,8 @@ Verified on a vivo V2251 (Android 15, arm64-v8a, 1260×2800, density 2.7): insta
 searches live, resolves and plays audio through ExoPlayer, keeps playing in the background and
 on the lockscreen, morphs the mini player into the full player, pages between the controls, the
 queue and the lyrics, seeks, skips, carries the queue on by itself when a track ends, blends
-into the next track on two decks, keeps tracks on the phone and plays them with the radio off
-(verified in airplane mode).
+into the next track on two decks, keeps tracks on the phone — one from the tray or a whole queue
+in one pass — and plays them with the radio off (verified in airplane mode).
 
 ## What runs today
 
@@ -37,6 +37,18 @@ into the next track on two decks, keeps tracks on the phone and plays them with 
   from disk: `Log` shows `opening local <id>`, resolution is skipped, and the session reaches
   `PLAYING(3)` with airplane mode on. The Library lists them with their total size; tapping the
   tray again deletes the file. Half-finished downloads are swept on the next launch.
+- **Keeping a queue.** The queue header carries the same keep path over the whole list, one track
+  at a time, so a shelf can be taken offline in a single pass. It is a pill in four states: an
+  offer (`KEEP ALL`, or `KEEP 7` when some rows are already down), a count with a stop button
+  (`3 / 10`), and `ON PHONE` once there is nothing left to fetch. Rows mark themselves as the
+  run passes — `KEEPING` on the track being written, a check on the ones already on disk. The
+  work lives in `Keeps`, outside the screen, so closing the sheet or changing tabs does not
+  cancel it; stopping finishes the track in flight first. Kept files use the middle bitrate band
+  rather than the top one — the same song at roughly half the bytes — and a dropped transfer is
+  retried once before the track is counted as missed. Verified on device: `keeping 9 of 10
+  tracks`, `kept YALvuUpY_b0 (1/9)`, `stopped after 2`, three rows checked in the list, the
+  pill returning to `KEEP 7`, the Library reading `11 MB`, and a kept track playing in
+  airplane mode.
 - **AutoMix.** The service owns two ExoPlayer decks; only one of them is ever the session's
   player, so the notification, the lockscreen and the cover always name the track the listener is
   meant to be hearing. In the last few seconds of a track the app resolves the next one and asks
@@ -61,9 +73,12 @@ there is no beatmatching, no phrase alignment and no key or tempo matching — t
 `grid/plan/servo` engine has nothing to read here yet. It also only fires when the next stream
 has resolved before the window closes; if it has not, the track ends and the queue advances
 without a blend rather than leaving a gap. Lyrics are the ones YouTube Music serves, which for
-most tracks means text without timing. Downloads are audio only and one track at a time: there
-is no `download the whole playlist` and no queue of pending work yet. Gapless between tracks is
-not there either, though a blend hides the seam when one is running.
+most tracks means text without timing. Downloads are audio only, and a queue keeps one track at a
+time on the app's own coroutine: if the process is killed the run stops where it was, with no
+foreground service and no progress in the notification, and a half-written file is swept rather
+than resumed. There is no per-track byte count either — the pill counts finished tracks, not
+kilobytes. Gapless between tracks is not there either, though a blend hides the seam when one is
+running.
 
 ## Playback pipeline
 
@@ -107,6 +122,7 @@ drag never recomposes the player.
 | Lyric lines | `ui/player/LyricsPage.kt` | each line rises 14 dp and fades over 320 ms as it is scrolled into view, staggered across the batch |
 | Mini bar | same | press tilt up to 6° toward the finger, 0.97 scale, pull down 48 dp to dismiss |
 | Download tray | same | breathes between 20 % and 62 % opacity while the file arrives, settles to solid once it is on disk |
+| Keep pill | queue header | one shape that changes meaning in place — offer, count, stop, done — so the header never moves while a queue is being kept |
 | Nav pill | `ui/component/WavyNavBar.kt` | one shape; lead edge `spring(0.82, 700)`, trail `spring(0.82, 320)` |
 | Press bounce | `Modifier.pressBounce` | `spring(1f, 1600)` down, `spring(0.38, 520)` back with overshoot |
 | Page change | `WavyApp` | `fadeIn(tween(300)) togetherWith fadeOut(tween(200))` |
@@ -124,6 +140,7 @@ mobile/
     data/History.kt            played and liked, on device, with the revision the Library reads
     data/Lyrics.kt             next → lyrics tab → browse, parsed and cached
     data/Downloads.kt          kept streams: index in prefs, files under files/kept
+    data/Keeps.kt              one keep run at a time, outside the screen, with its own state
     data/Settings.kt           AutoMix switch and blend length, in wavy_settings
     playback/PlaybackService.kt    MediaSessionService, two decks, the crossfade clock
     playback/PlaybackController.kt session client, polled into Compose state, sends the blend
@@ -169,8 +186,9 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
    grid/plan/servo maths on top of the two decks that are already there, so a blend can land on a
    bar line instead of just fading.
 4. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
-5. **Download a shelf**: the same keep path over a whole queue, one at a time, with progress in
-   the Library rather than a breathing tray.
+5. **A keep run that outlives the app**: a foreground service with progress in the notification,
+   `.part` files resumed instead of swept, and a byte count per row rather than one finished-track
+   count in the header.
 
 ## Attribution
 
