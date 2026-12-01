@@ -9,7 +9,8 @@ searches live, resolves and plays audio through ExoPlayer, keeps playing in the 
 on the lockscreen, morphs the mini player into the full player, pages between the controls, the
 queue and the lyrics, seeks, skips, carries the queue on by itself when a track ends, blends
 into the next track on two decks, keeps tracks on the phone — one from the tray or a whole queue
-in one pass — and plays them with the radio off (verified in airplane mode).
+in one pass, with a foreground service and progress in the shade — and plays them with the radio
+off (verified in airplane mode).
 
 ## What runs today
 
@@ -43,12 +44,18 @@ in one pass — and plays them with the radio off (verified in airplane mode).
   (`3 / 10`), and `ON PHONE` once there is nothing left to fetch. Rows mark themselves as the
   run passes — `KEEPING` on the track being written, a check on the ones already on disk. The
   work lives in `Keeps`, outside the screen, so closing the sheet or changing tabs does not
-  cancel it; stopping finishes the track in flight first. Kept files use the middle bitrate band
+  cancel it, and `KeepService` holds the process in the foreground so leaving the app does not
+  either: the shade shows the track being written, "1 of 5 on the phone", a progress bar and a
+  `Stop` action, and the notification goes away when the run does. Stopping finishes the track in
+  flight first. Kept files use the middle bitrate band
   rather than the top one — the same song at roughly half the bytes — and a dropped transfer is
   retried once before the track is counted as missed. Verified on device: `keeping 9 of 10
   tracks`, `kept YALvuUpY_b0 (1/9)`, `stopped after 2`, three rows checked in the list, the
   pill returning to `KEEP 7`, the Library reading `11 MB`, and a kept track playing in
-  airplane mode.
+  airplane mode. A second run was started and the phone went to the home screen: two tracks landed
+  while the app was in the background (`Refugee` at 3.6 MB, then the next), the shade showed
+  `Refugee · 1 of 5 on the phone` with a progress bar and `Stop`, and that `Stop` ended the run —
+  the pill came back as `KEEP 3` and the service and its notification were gone.
 - **AutoMix.** The service owns two ExoPlayer decks; only one of them is ever the session's
   player, so the notification, the lockscreen and the cover always name the track the listener is
   meant to be hearing. In the last few seconds of a track the app resolves the next one and asks
@@ -74,11 +81,10 @@ there is no beatmatching, no phrase alignment and no key or tempo matching — t
 has resolved before the window closes; if it has not, the track ends and the queue advances
 without a blend rather than leaving a gap. Lyrics are the ones YouTube Music serves, which for
 most tracks means text without timing. Downloads are audio only, and a queue keeps one track at a
-time on the app's own coroutine: if the process is killed the run stops where it was, with no
-foreground service and no progress in the notification, and a half-written file is swept rather
-than resumed. There is no per-track byte count either — the pill counts finished tracks, not
-kilobytes. Gapless between tracks is not there either, though a blend hides the seam when one is
-running.
+time: if the process is killed (swiped away, or the `dataSync` limit reached) the run stops where
+it was and a half-written file is swept at the next launch rather than resumed. There is no
+per-track byte count — the pill counts finished tracks, not kilobytes. Gapless between tracks is
+not there either, though a blend hides the seam when one is running.
 
 ## Playback pipeline
 
@@ -141,6 +147,7 @@ mobile/
     data/Lyrics.kt             next → lyrics tab → browse, parsed and cached
     data/Downloads.kt          kept streams: index in prefs, files under files/kept
     data/Keeps.kt              one keep run at a time, outside the screen, with its own state
+    data/KeepService.kt        foreground service + progress notification for a keep run
     data/Settings.kt           AutoMix switch and blend length, in wavy_settings
     playback/PlaybackService.kt    MediaSessionService, two decks, the crossfade clock
     playback/PlaybackController.kt session client, polled into Compose state, sends the blend
@@ -186,9 +193,8 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
    grid/plan/servo maths on top of the two decks that are already there, so a blend can land on a
    bar line instead of just fading.
 4. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
-5. **A keep run that outlives the app**: a foreground service with progress in the notification,
-   `.part` files resumed instead of swept, and a byte count per row rather than one finished-track
-   count in the header.
+5. **A keep run that survives a kill**: `.part` files resumed instead of swept, and a byte count
+   per row rather than one finished-track count in the header.
 
 ## Attribution
 

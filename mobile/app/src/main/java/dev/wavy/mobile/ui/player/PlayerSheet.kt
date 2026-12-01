@@ -69,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -652,6 +653,7 @@ private fun QueuePage(
  */
 @Composable
 private fun KeepPill(queue: List<Innertube.Hit>) {
+    val context = LocalContext.current
     val pending = Keeps.pending(queue)
     val label: String
     val icon: ImageVector
@@ -671,7 +673,7 @@ private fun KeepPill(queue: List<Innertube.Hit>) {
         else -> {
             label = if (pending >= queue.size) "KEEP ALL" else "KEEP $pending"
             icon = WavyIcons.Download
-            action = { Keeps.start(queue) }
+            action = { Keeps.start(context, queue) }
         }
     }
     Row(
