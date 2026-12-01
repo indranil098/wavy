@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('wavy', {
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
   addonProbe: (address: string) => ipcRenderer.invoke('wavy:addon:probe', address),
+  atmosStatus: () => ipcRenderer.invoke('wavy:atmos:status'),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),
   onQuality: (
     cb: (info: {

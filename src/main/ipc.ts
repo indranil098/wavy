@@ -4,6 +4,7 @@ import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
 import { loadLibrary, getLibrary, patchLibrary } from './library';
 import { probeAddon } from './addons';
+import { detectAtmos } from './atmos';
 import type { AddonRef } from '../shared/addons';
 import {
   openAuthWindow,
@@ -380,6 +381,7 @@ export function registerIpc() {
   // vet a pasted manifest before it reaches the library, so a bad address is a
   // sentence in Settings instead of a silent miss at playback
   ipcMain.handle('wavy:addon:probe', (_e, address: string) => probeAddon(String(address ?? '')));
+  ipcMain.handle('wavy:atmos:status', () => detectAtmos());
 
   // CORS-proof image bytes for canvas color extraction — proxied through main
   // (re-insertion LRU: clearing wholesale used to evict the art on screen)

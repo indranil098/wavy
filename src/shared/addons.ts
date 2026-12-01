@@ -8,13 +8,37 @@
  * like any other source, so a hijacked reply still cannot run code.
  */
 
+export type AddonSettingType = 'select' | 'toggle' | 'text' | 'number';
+
+export interface AddonSettingOption {
+  label: string;
+  value: string;
+}
+
+/** One control the add-on's manifest asked for, rendered in Settings. */
+export interface AddonSetting {
+  key: string;
+  type: AddonSettingType;
+  label?: string;
+  description?: string;
+  default?: string;
+  options?: AddonSettingOption[];
+  placeholder?: string;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
 export interface AddonRef {
   id: string;
   name: string;
   /** origin plus optional path prefix; the manifest sits at `${base}/manifest.json` */
   base: string;
   enabled: boolean;
-  /** values the add-on's manifest declared, sent on every request as query params */
+  /** the manifest's own controls, kept so Settings can rebuild the form offline */
+  schema?: AddonSetting[];
+  /** values chosen in Settings, sent on every request as query params */
   settings?: Record<string, string>;
 }
 
@@ -25,6 +49,7 @@ export interface AddonManifest {
   description?: string;
   resources?: string[];
   types?: string[];
+  settings?: AddonSetting[];
 }
 
 /** What Settings shows after pasting an address, before anything is installed. */
@@ -35,6 +60,23 @@ export interface AddonProbe {
   manifest?: AddonManifest;
 }
 
+/** The controls Resonance's manifest declares, kept in sync with the live copy. */
+const RESONANCE_SETTINGS: AddonSetting[] = [
+  {
+    key: 'quality',
+    type: 'select',
+    label: 'Audio quality',
+    description: 'What Resonance should ask Qobuz for.',
+    default: 'lossless',
+    options: [
+      { label: 'Lossless (best available)', value: 'lossless' },
+      { label: 'Hi-Res only (24-bit, 88.2 kHz+)', value: 'hires_only' },
+      { label: 'High (MP3 320)', value: 'high' },
+      { label: 'Dolby Atmos (TIDAL only)', value: 'dolby_atmos' }
+    ]
+  }
+];
+
 /**
  * Shipped preset. Resonance is the one community add-on that answers search and
  * stream with no account of its own, so a fresh install has lossless without
@@ -42,8 +84,74 @@ export interface AddonProbe {
  * after the first edit.
  */
 export const DEFAULT_ADDONS: AddonRef[] = [
-  { id: 'dev.resonance.hifi', name: 'Resonance', base: 'https://resonance.web.id', enabled: true }
+  {
+    id: 'dev.resonance.hifi',
+    name: 'Resonance',
+    base: 'https://resonance.web.id',
+    enabled: true,
+    schema: RESONANCE_SETTINGS,
+    settings: defaultSettings(RESONANCE_SETTINGS)
+  }
 ];
+
+const SETTING_TYPES: AddonSettingType[] = ['select', 'toggle', 'text', 'number'];
+
+/** Keep only the fields Settings knows how to draw; anything else is dropped. */
+export function sanitiseSettingsSchema(input: unknown): AddonSetting[] {
+  if (!Array.isArray(input)) return [];
+  const out: AddonSetting[] = [];
+  const seen = new Set<string>();
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    const key = typeof r.key === 'string' ? r.key.trim() : '';
+    const type = (typeof r.type === 'string' ? r.type.toLowerCase() : 'text') as AddonSettingType;
+    if (!key || seen.has(key) || !SETTING_TYPES.includes(type)) continue;
+    seen.add(key);
+    const options = Array.isArray(r.options)
+      ? r.options.flatMap((o) => {
+          if (!o || typeof o !== 'object') return [];
+          const option = o as Record<string, unknown>;
+          const value = typeof option.value === 'string' ? option.value : '';
+          if (!value) return [];
+          return [{ label: typeof option.label === 'string' && option.label ? option.label : value, value }];
+        })
+      : [];
+    // a select with nothing to choose is not a control
+    if (type === 'select' && !options.length) continue;
+    out.push({
+      key,
+      type,
+      label: typeof r.label === 'string' ? r.label : undefined,
+      description: typeof r.description === 'string' ? r.description : undefined,
+      default:
+        typeof r.default === 'string'
+          ? r.default
+          : typeof r.default === 'number'
+            ? String(r.default)
+            : r.default === true
+              ? 'true'
+              : r.default === false
+                ? 'false'
+                : undefined,
+      options: options.length ? options : undefined,
+      placeholder: typeof r.placeholder === 'string' ? r.placeholder : undefined,
+      maxLength: typeof r.maxLength === 'number' ? r.maxLength : undefined,
+      min: typeof r.min === 'number' ? r.min : undefined,
+      max: typeof r.max === 'number' ? r.max : undefined,
+      step: typeof r.step === 'number' ? r.step : undefined
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+/** The values a freshly installed add-on starts with. */
+export function defaultSettings(schema: AddonSetting[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of schema) if (field.default !== undefined) values[field.key] = field.default;
+  return values;
+}
 
 /** Plain http is only acceptable on the user's own network, never over the wire. */
 function isLocalHost(host: string): boolean {

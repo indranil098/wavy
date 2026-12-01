@@ -270,6 +270,7 @@ interface PlayerStore {
   addAddon: (address: string) => Promise<string | null>;
   removeAddon: (base: string) => void;
   setAddonEnabled: (base: string, enabled: boolean) => void;
+  setAddonSetting: (base: string, key: string, value: string) => void;
   setMotionSpeed: (v: number) => void;
   setBlurEffects: (v: boolean) => void;
   play: (queue: Track[], index: number, source?: string | null) => void;
@@ -1111,7 +1112,16 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const installed = probe.addon;
     const current = useStore.getState().addons;
     const next = current.some((a) => a.base === installed.base)
-      ? current.map((a) => (a.base === installed.base ? { ...a, enabled: true } : a))
+      ? current.map((a) =>
+          a.base === installed.base
+            ? {
+                ...a,
+                enabled: true,
+                schema: installed.schema ?? a.schema,
+                settings: { ...installed.settings, ...a.settings }
+              }
+            : a
+        )
       : [...current, installed];
     set({ addons: next });
     void window.wavy.libraryPatch({ settings: { addons: next } });
@@ -1126,6 +1136,14 @@ export const useStore = create<PlayerStore>((set, get) => ({
 
   setAddonEnabled: (base, enabled) => {
     const next = useStore.getState().addons.map((a) => (a.base === base ? { ...a, enabled } : a));
+    set({ addons: next });
+    void window.wavy.libraryPatch({ settings: { addons: next } });
+  },
+
+  setAddonSetting: (base, key, value) => {
+    const next = useStore.getState().addons.map((a) =>
+      a.base === base ? { ...a, settings: { ...a.settings, [key]: value } } : a
+    );
     set({ addons: next });
     void window.wavy.libraryPatch({ settings: { addons: next } });
   },

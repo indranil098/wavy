@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Track } from '../shared/types';
 import type { AddonRef } from '../shared/addons';
-import { DEFAULT_ADDONS, normaliseAddonBase } from '../shared/addons';
+import { DEFAULT_ADDONS, normaliseAddonBase, sanitiseSettingsSchema } from '../shared/addons';
 
 /**
  * Shape of the video→song cache. Bump when the matching rules change, so maps
@@ -72,11 +72,13 @@ export function sanitiseAddons(input: unknown): AddonRef[] {
         if (typeof v === 'string' && k) settings[k] = v;
       }
     }
+    const schema = sanitiseSettingsSchema(entry.schema);
     out.push({
       id: typeof entry.id === 'string' && entry.id ? entry.id : base,
       name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : host,
       base,
       enabled: entry.enabled !== false,
+      schema: schema.length ? schema : undefined,
       settings: Object.keys(settings).length ? settings : undefined
     });
   }

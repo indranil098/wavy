@@ -1,5 +1,5 @@
 import type { AddonProbe } from '../shared/addons';
-import { normaliseAddonBase } from '../shared/addons';
+import { defaultSettings, normaliseAddonBase, sanitiseSettingsSchema } from '../shared/addons';
 
 const MANIFEST_TIMEOUT_MS = 6000;
 
@@ -50,16 +50,27 @@ export async function probeAddon(address: string): Promise<AddonProbe> {
   }
   const name = typeof m.name === 'string' && m.name.trim() ? m.name.trim() : host;
   const id = typeof m.id === 'string' && m.id.trim() ? m.id.trim() : base;
+  // Settings the add-on offers are installed with their defaults; the user can
+  // change them in Settings, and every request carries the current values.
+  const schema = sanitiseSettingsSchema(m.settings);
   return {
     ok: true,
-    addon: { id, name, base, enabled: true },
+    addon: {
+      id,
+      name,
+      base,
+      enabled: true,
+      schema: schema.length ? schema : undefined,
+      settings: schema.length ? defaultSettings(schema) : undefined
+    },
     manifest: {
       id,
       name,
       version: typeof m.version === 'string' ? m.version : undefined,
       description: typeof m.description === 'string' ? m.description : undefined,
       resources,
-      types: Array.isArray(m.types) ? m.types.filter((t): t is string => typeof t === 'string') : undefined
+      types: Array.isArray(m.types) ? m.types.filter((t): t is string => typeof t === 'string') : undefined,
+      settings: schema.length ? schema : undefined
     }
   };
 }

@@ -4,6 +4,7 @@ import { Icon } from './Icons';
 import { OutputSettings } from './OutputSettings';
 import { AccountAvatar } from './Account';
 import { getAudioOutput, subscribeAudioOutput } from '../audio/output';
+import type { AtmosStatus } from '../../../shared/atmos';
 
 const SETTINGS_SECTIONS = [
   {
@@ -72,9 +73,11 @@ export function Settings() {
   const addAddon = useStore((s) => s.addAddon);
   const removeAddon = useStore((s) => s.removeAddon);
   const setAddonEnabled = useStore((s) => s.setAddonEnabled);
+  const setAddonSetting = useStore((s) => s.setAddonSetting);
   const [addonAddress, setAddonAddress] = useState('');
   const [addonNote, setAddonNote] = useState<string | null>(null);
   const [addonBusy, setAddonBusy] = useState(false);
+  const [atmos, setAtmos] = useState<AtmosStatus | null>(null);
   const auth = useStore((s) => s.auth);
   const setAuth = useStore((s) => s.setAuth);
   const [busy, setBusy] = useState(false);
@@ -113,6 +116,17 @@ export function Settings() {
     if (providers.length) return;
     void window.wavy.providers().then((list) => useStore.setState({ providers: list }));
   }, [providers.length]);
+
+  useEffect(() => {
+    let live = true;
+    void window.wavy
+      .atmosStatus()
+      .then((status) => live && setAtmos(status))
+      .catch(() => live && setAtmos(null));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function installAddon(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -378,31 +392,92 @@ export function Settings() {
                   </div>
                   <ul className="settings-addons">
                     {addons.map((addon) => (
-                      <li key={addon.base} className={addon.enabled ? 'settings-addon is-on' : 'settings-addon'}>
-                        <button
-                          type="button"
-                          className="settings-addon-toggle"
-                          role="switch"
-                          aria-checked={addon.enabled}
-                          aria-label={`${addon.enabled ? 'Disable' : 'Enable'} ${addon.name}`}
-                          onClick={() => setAddonEnabled(addon.base, !addon.enabled)}
-                        >
-                          <span className={addon.enabled ? 'switch is-on' : 'switch'} aria-hidden="true">
-                            <i />
+                      <li
+                        key={addon.base}
+                        className={addon.enabled ? 'settings-addon is-on' : 'settings-addon'}
+                      >
+                        <div className="settings-addon-main">
+                          <button
+                            type="button"
+                            className="settings-addon-toggle"
+                            role="switch"
+                            aria-checked={addon.enabled}
+                            aria-label={`${addon.enabled ? 'Disable' : 'Enable'} ${addon.name}`}
+                            onClick={() => setAddonEnabled(addon.base, !addon.enabled)}
+                          >
+                            <span
+                              className={addon.enabled ? 'switch is-on' : 'switch'}
+                              aria-hidden="true"
+                            >
+                              <i />
+                            </span>
+                          </button>
+                          <span className="settings-addon-text">
+                            <strong>{addon.name}</strong>
+                            <small>{addon.base.replace(/^https?:\/\//, '')}</small>
                           </span>
-                        </button>
-                        <span className="settings-addon-text">
-                          <strong>{addon.name}</strong>
-                          <small>{addon.base.replace(/^https?:\/\//, '')}</small>
-                        </span>
-                        <button
-                          type="button"
-                          className="settings-addon-remove"
-                          onClick={() => removeAddon(addon.base)}
-                          aria-label={`Remove ${addon.name}`}
-                        >
-                          Remove
-                        </button>
+                          <button
+                            type="button"
+                            className="settings-addon-remove"
+                            onClick={() => removeAddon(addon.base)}
+                            aria-label={`Remove ${addon.name}`}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        {addon.enabled && addon.schema?.length ? (
+                          <div className="settings-addon-fields">
+                            {addon.schema.map((field) => {
+                              const value = addon.settings?.[field.key] ?? field.default ?? '';
+                              return (
+                                <label key={field.key} className="settings-addon-field">
+                                  <span>{field.label ?? field.key}</span>
+                                  {field.type === 'select' ? (
+                                    <select
+                                      value={value}
+                                      onChange={(e) => setAddonSetting(addon.base, field.key, e.target.value)}
+                                    >
+                                      {(field.options ?? []).map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                          {option.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : field.type === 'toggle' ? (
+                                    <button
+                                      type="button"
+                                      className="settings-addon-toggle"
+                                      role="switch"
+                                      aria-checked={value === 'true'}
+                                      aria-label={field.label ?? field.key}
+                                      onClick={() =>
+                                        setAddonSetting(addon.base, field.key, value === 'true' ? 'false' : 'true')
+                                      }
+                                    >
+                                      <span
+                                        className={value === 'true' ? 'switch is-on' : 'switch'}
+                                        aria-hidden="true"
+                                      >
+                                        <i />
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <input
+                                      type={field.type === 'number' ? 'number' : 'text'}
+                                      value={value}
+                                      placeholder={field.placeholder}
+                                      maxLength={field.maxLength}
+                                      min={field.min}
+                                      max={field.max}
+                                      step={field.step}
+                                      onChange={(e) => setAddonSetting(addon.base, field.key, e.target.value)}
+                                    />
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                     {!addons.length && <li className="settings-addon-empty">No add-ons installed.</li>}
@@ -421,6 +496,28 @@ export function Settings() {
                     </button>
                   </form>
                   {addonNote && <p className="settings-addon-note">{addonNote}</p>}
+                </div>
+                <div className="settings-atmos">
+                  <div className="settings-atmos-head">
+                    <span className="settings-atmos-title">Dolby Atmos</span>
+                    <span className="settings-status is-off">Not playable</span>
+                  </div>
+                  <p>{atmos ? atmos.reason : 'Checking this machine…'}</p>
+                  {atmos && atmos.outputs.length > 0 && (
+                    <p>
+                      <b>Could carry it</b> {atmos.outputs.join(' · ')}
+                    </p>
+                  )}
+                  {atmos?.receiver && (
+                    <p>
+                      <b>Dolby Access</b> installed — it can render object audio for other
+                      players, but Wavy's engine still has no decoder.
+                    </p>
+                  )}
+                  <p>
+                    <b>If a source sends Atmos</b> Wavy asks it again for FLAC, so the track still
+                    plays instead of going silent.
+                  </p>
                 </div>
                 <div className="settings-row">
                   <div className="settings-label">

@@ -372,4 +372,56 @@ describe('community add-ons', () => {
     expect(urls.some((u) => u.startsWith('https://off.test'))).toBe(false);
     expect(urls.every((u) => u.includes('quality=hires_only'))).toBe(true);
   });
+
+  it('retries without a quality the add-on cannot serve', async () => {
+    vi.resetModules();
+    const calls: string[] = [];
+    const asJson = (body: unknown): Response =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.includes('/search')) {
+          return asJson({ tracks: [{ id: 'qo:1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] });
+        }
+        if (url.includes('quality=dolby_atmos')) {
+          return new Response(JSON.stringify({ error: 'quality_unavailable' }), { status: 404 });
+        }
+        return asJson({ url: 'https://cdn.test/c.flac', codec: 'flac', sampleRate: 44100, bitDepth: 16 });
+      })
+    );
+    const mod = await import('../src/main/providers/streamSources');
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [{ ...ADDON, settings: { quality: 'dolby_atmos' } }]
+    );
+    expect(r?.quality.codec).toBe('FLAC');
+    const streamCalls = calls.filter((u) => u.includes('/stream/'));
+    expect(streamCalls).toHaveLength(2);
+    expect(streamCalls[0]).toContain('quality=dolby_atmos');
+    expect(streamCalls[1]).not.toContain('quality=');
+  });
+
+  it('refuses an Atmos stream instead of sending silence to the player', async () => {
+    const { mod } = await loadWith({
+      'addon.test/search': {
+        tracks: [{ id: 'qo:atmos', title: 'Kesariya', artist: 'Pritam', duration: 257 }]
+      },
+      'addon.test/stream': {
+        url: 'https://cdn.test/atmos.mp4',
+        codec: 'ec-3',
+        sampleRate: 48000,
+        bitDepth: 24,
+        bitrate: 768000
+      }
+    });
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [ADDON]
+    );
+    expect(r).toBeNull();
+  });
+
 });

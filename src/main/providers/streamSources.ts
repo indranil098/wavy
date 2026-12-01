@@ -810,6 +810,23 @@ function addonQuality(reply: Record<string, unknown>): QualityInfo | null {
 }
 
 /**
+ * Object-audio streams (Dolby Atmos lives in EC-3 and AC-4). Chromium ships no
+ * decoder for either, so a stream of this kind can only ever play silence.
+ */
+const OBJECT_AUDIO = /^(ec-?3|e-?ac-?3|ac-?4|atmos|dolby[ -]?atmos)$/i;
+
+function isObjectAudio(reply: Record<string, unknown>): boolean {
+  return [reply.codec, reply.format, reply.container].some(
+    (value) => typeof value === 'string' && OBJECT_AUDIO.test(value.trim())
+  );
+}
+
+function replyUrl(reply: Record<string, unknown> | null): string | null {
+  const url = reply ? text(reply.url) : '';
+  return /^https?:\/\//i.test(url) ? url : null;
+}
+
+/**
  * Ask the user's add-ons in their order. Each is a search plus a stream call,
  * so a dead one costs two timeouts at most — after which the host breaker keeps
  * it out of the way for ten minutes.
@@ -838,9 +855,24 @@ export async function addonResolve(
       .sort((a, b) => b.confidence - a.confidence);
     for (const { hit, confidence, durationDelta } of scored.slice(0, 3)) {
       if (confidence < MIN_CONFIDENCE) break;
-      const reply = await addonJson(addonRequestUrl(base, `/stream/${encodeURIComponent(hit.id)}`, settings));
-      const url = reply && /^https?:\/\//i.test(text(reply.url)) ? text(reply.url) : null;
+      const streamPath = `/stream/${encodeURIComponent(hit.id)}`;
+      let reply = await addonJson(addonRequestUrl(base, streamPath, settings));
+      let url = replyUrl(reply);
+      // A quality the add-on cannot serve must not cost the song: ask once more
+      // with the rest of the settings (and its own default quality) before moving on.
+      if (!url && settings.quality) {
+        const relaxed: Record<string, string> = {};
+        for (const [key, value] of Object.entries(settings)) if (key !== 'quality') relaxed[key] = value;
+        reply = await addonJson(addonRequestUrl(base, streamPath, relaxed));
+        url = replyUrl(reply);
+      }
       if (!url) continue;
+      if (reply && isObjectAudio(reply)) {
+        // Handing an Atmos stream to the player would only produce silence, and
+        // its 24-bit fields would otherwise be reported as FLAC.
+        console.log(`[wavy] addon ${addon.name || hostOf(base)} sent object audio, which this build cannot decode`);
+        continue;
+      }
       const quality =
         (reply && addonQuality(reply)) ??
         (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { normaliseAddonBase } from '../src/shared/addons';
+import {
+  defaultSettings,
+  normaliseAddonBase,
+  sanitiseSettingsSchema
+} from '../src/shared/addons';
 import { probeAddon } from '../src/main/addons';
 
 describe('normaliseAddonBase', () => {
@@ -81,6 +85,29 @@ describe('probeAddon', () => {
     expect(probe.error).toMatch(/neither search nor stream/i);
   });
 
+  it('installs the manifest settings with their defaults', async () => {
+    stub({
+      'tunable.test/manifest.json': {
+        id: 'dev.tunable',
+        name: 'Tunable',
+        resources: ['search', 'stream'],
+        settings: [
+          {
+            key: 'quality',
+            type: 'select',
+            default: 'lossless',
+            options: [{ label: 'Lossless', value: 'lossless' }]
+          }
+        ]
+      }
+    });
+    const probe = await probeAddon('https://tunable.test');
+    expect(probe.ok).toBe(true);
+    expect(probe.addon?.schema).toHaveLength(1);
+    expect(probe.addon?.settings).toEqual({ quality: 'lossless' });
+  });
+
+
   it('rejects a non-https address before any request', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -89,3 +116,48 @@ describe('probeAddon', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('sanitiseSettingsSchema', () => {
+  it('keeps a well-formed select and its options', () => {
+    const schema = sanitiseSettingsSchema([
+      {
+        key: 'quality',
+        type: 'select',
+        label: 'Audio quality',
+        default: 'lossless',
+        options: [
+          { label: 'Lossless', value: 'lossless' },
+          { value: 'high' }
+        ]
+      }
+    ]);
+    expect(schema).toHaveLength(1);
+    expect(schema[0].key).toBe('quality');
+    expect(schema[0].options).toEqual([
+      { label: 'Lossless', value: 'lossless' },
+      { label: 'high', value: 'high' }
+    ]);
+    expect(defaultSettings(schema)).toEqual({ quality: 'lossless' });
+  });
+
+  it('drops a select with nothing to choose and unknown types', () => {
+    const schema = sanitiseSettingsSchema([
+      { key: 'empty', type: 'select', options: [] },
+      { key: 'weird', type: 'color-picker' },
+      { key: 'ok', type: 'text', default: 'x' }
+    ]);
+    expect(schema.map((s) => s.key)).toEqual(['ok']);
+  });
+
+  it('turns a boolean toggle default into a string', () => {
+    const schema = sanitiseSettingsSchema([{ key: 'atmos', type: 'toggle', default: true }]);
+    expect(defaultSettings(schema)).toEqual({ atmos: 'true' });
+  });
+
+  it('survives junk without throwing', () => {
+    expect(sanitiseSettingsSchema(null)).toEqual([]);
+    expect(sanitiseSettingsSchema('nope')).toEqual([]);
+    expect(sanitiseSettingsSchema([null, 4, 'x', {}])).toEqual([]);
+  });
+});
+

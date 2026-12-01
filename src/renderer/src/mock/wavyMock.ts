@@ -340,6 +340,15 @@ export function installMockWavy(): void {
     async addonProbe() {
       return { ok: false, error: 'Add-ons need the desktop app.' } as const;
     },
+    async atmosStatus() {
+      return {
+        platform: 'win32',
+        decodable: false,
+        receiver: false,
+        outputs: [],
+        reason: 'Atmos needs the desktop app.'
+      };
+    },
     async imgdata(url: string) {
       return url;
     },

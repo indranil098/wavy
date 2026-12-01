@@ -4,6 +4,7 @@ import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
 import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from './pip';
 import type { AddonProbe, AddonRef } from './addons';
+import type { AtmosStatus } from './atmos';
 
 interface SearchItemShape {
   id: string;
@@ -148,6 +149,7 @@ declare global {
       }): Promise<unknown>;
       /** vet a pasted manifest; resolves with an error sentence when it cannot be installed */
       addonProbe(address: string): Promise<AddonProbe>;
+  atmosStatus(): Promise<AtmosStatus>;
       imgdata(url: string): Promise<string>;
       onQuality(
         cb: (info: {
