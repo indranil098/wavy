@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import dev.wavy.mobile.data.Innertube
 import java.net.URLDecoder
@@ -74,6 +75,30 @@ class PlaybackController(context: Context) {
         )
         c.prepare()
         c.play()
+    }
+
+    /**
+     * Hands the session the next track to blend into: the service loads it on its spare deck and
+     * fades the two together. The session follows the incoming track from the start of the blend.
+     */
+    fun crossfade(stream: String, hit: Innertube.Hit, art: String?, fadeMs: Long): Boolean {
+        val c = controller ?: return false
+        val command = SessionCommand(PlaybackService.ActionCrossfade, android.os.Bundle.EMPTY)
+        if (!c.isSessionCommandAvailable(command)) {
+            android.util.Log.i("WavyPlayback", "crossfade command is not available on the session")
+            return false
+        }
+        val args = android.os.Bundle().apply {
+            putString(PlaybackService.ExtraStream, stream)
+            putString(PlaybackService.ExtraId, hit.videoId)
+            putString(PlaybackService.ExtraTitle, hit.title)
+            putString(PlaybackService.ExtraArtist, hit.subtitle)
+            putString(PlaybackService.ExtraArt, art)
+            putLong(PlaybackService.ExtraFadeMs, fadeMs)
+        }
+        android.util.Log.i("WavyPlayback", "blending into ${hit.videoId} over ${fadeMs}ms")
+        c.sendCustomCommand(command, args)
+        return true
     }
 
     fun toggle() {

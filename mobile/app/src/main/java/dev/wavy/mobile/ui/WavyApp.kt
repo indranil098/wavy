@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.wavy.mobile.data.Downloads
 import dev.wavy.mobile.data.History
 import dev.wavy.mobile.data.Likes
+import dev.wavy.mobile.data.Settings
 import dev.wavy.mobile.data.Innertube
 import dev.wavy.mobile.data.Streams
 import dev.wavy.mobile.playback.PlaybackController
@@ -134,6 +136,59 @@ fun WavyApp() {
         if (!armed || current == null) return@LaunchedEffect
         armed = false
         if (cursor in 0 until queue.lastIndex) playAt(cursor + 1)
+    }
+
+    // AutoMix: near the end of a track the next one is resolved and handed to the service, which
+    // fades the two decks together instead of cutting. One effect lives across tracks and polls:
+    // keying it on the position (as it used to be) cancelled it mid-resolution on every sync tick,
+    // which silently dropped every blend whose stream was not already cached.
+    var mixArmed by remember { mutableStateOf(true) }
+    val liveCurrent = rememberUpdatedState(current)
+    val liveCursor = rememberUpdatedState(cursor)
+    val liveQueue = rememberUpdatedState(queue)
+    LaunchedEffect(Settings.autoMix, Settings.fadeSec) {
+        mixArmed = true
+        if (!Settings.autoMix) return@LaunchedEffect
+        val fadeMs = Settings.fadeSec * 1000L
+        while (true) {
+            delay(300)
+            if (liveCurrent.value == null) continue
+            val at = liveCursor.value
+            val list = liveQueue.value
+            if (at !in 0 until list.lastIndex) {
+                mixArmed = true
+                continue
+            }
+            val duration = playback.durationMs
+            val remaining = duration - playback.positionMs
+            if (duration <= 0L || remaining < 0L || remaining > fadeMs + 2500L) {
+                mixArmed = true
+                continue
+            }
+            if (!mixArmed) continue
+            mixArmed = false
+            val next = list[at + 1]
+            val stream = runCatching { Streams.resolveCached(next.videoId) }.getOrNull()
+            if (stream == null) {
+                android.util.Log.i("WavyAuto", "no stream for ${next.videoId}, falling back to a cut")
+                mixArmed = true
+                delay(1500)
+                continue
+            }
+            if (playback.crossfade(stream.url, next, coverArt(next.videoId), fadeMs)) {
+                android.util.Log.i("WavyAuto", "blend into ${next.videoId} with ${remaining}ms left")
+                cursor = at + 1
+                current = next
+                History.record(next)
+                list.getOrNull(at + 2)?.let { after ->
+                    launch { runCatching { Streams.resolveCached(after.videoId) } }
+                }
+            } else {
+                android.util.Log.i("WavyAuto", "service refused the blend into ${next.videoId}")
+                mixArmed = true
+                delay(500)
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(WavyColors.bg)) {

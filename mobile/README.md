@@ -7,8 +7,9 @@ spring.
 Verified on a vivo V2251 (Android 15, arm64-v8a, 1260×2800, density 2.7): installs, launches,
 searches live, resolves and plays audio through ExoPlayer, keeps playing in the background and
 on the lockscreen, morphs the mini player into the full player, pages between the controls, the
-queue and the lyrics, seeks, skips, carries the queue on by itself when a track ends, keeps
-tracks on the phone and plays them with the radio off (verified in airplane mode).
+queue and the lyrics, seeks, skips, carries the queue on by itself when a track ends, blends
+into the next track on two decks, keeps tracks on the phone and plays them with the radio off
+(verified in airplane mode).
 
 ## What runs today
 
@@ -36,6 +37,14 @@ tracks on the phone and plays them with the radio off (verified in airplane mode
   from disk: `Log` shows `opening local <id>`, resolution is skipped, and the session reaches
   `PLAYING(3)` with airplane mode on. The Library lists them with their total size; tapping the
   tray again deletes the file. Half-finished downloads are swept on the next launch.
+- **AutoMix.** The service owns two ExoPlayer decks; only one of them is ever the session's
+  player, so the notification, the lockscreen and the cover always name the track the listener is
+  meant to be hearing. In the last few seconds of a track the app resolves the next one and asks
+  the service to blend: the spare deck loads it at silence, the session moves to it, and an
+  equal-power curve swaps the two volumes over 6, 9 or 12 seconds. The switch and the blend
+  length sit at the end of the queue page, because that is the thing AutoMix changes, and both
+  are kept in `wavy_settings`. Verified on device: `fade into J4QmtX31UNs over 9000ms`,
+  `half way: ghost playing=true, incoming playing=true`, `fade done`, twice in a row.
 - **Notification permission** is requested once on Android 13+, since the media notification is
   the app's face on the lockscreen.
 - **Library.** Recently played and liked, kept on the phone: a small preferences file, newest
@@ -46,18 +55,23 @@ tracks on the phone and plays them with the radio off (verified in airplane mode
 ### What is honestly not here yet
 
 Playback is anonymous. There is no PO token and no cookie bridge, so account-only features
-(likes, playlists, history), AutoMix, and gapless playback are not shipped, and a video whose
-player response needs a token can fail to resolve. Lyrics are the ones YouTube Music serves,
-which for most tracks means text without timing. Downloads are audio only and one track at a
-time: there is no `download the whole playlist` and no queue of pending work yet.
+(likes, playlists, history) are not shipped, and a video whose player response needs a token can
+fail to resolve. AutoMix is a volume blend, not a mix: the phone does not compute a beat grid, so
+there is no beatmatching, no phrase alignment and no key or tempo matching — the desktop's
+`grid/plan/servo` engine has nothing to read here yet. It also only fires when the next stream
+has resolved before the window closes; if it has not, the track ends and the queue advances
+without a blend rather than leaving a gap. Lyrics are the ones YouTube Music serves, which for
+most tracks means text without timing. Downloads are audio only and one track at a time: there
+is no `download the whole playlist` and no queue of pending work yet. Gapless between tracks is
+not there either, though a blend hides the seam when one is running.
 
 ## Playback pipeline
 
 | Stage | Implementation |
 | --- | --- |
 | Resolve | `NewPipeExtractor` v0.27.1, `StreamInfo.getInfo(ServiceList.YouTube, "https://music.youtube.com/watch?v=<id>")`, first audio-only stream; LRU cache of 12, next track prefetched in the background |
-| Decode | Media3 ExoPlayer 1.11.1, one instance, audio focus and becoming-noisy handled by the session |
-| Session | `MediaSessionService` + `MediaSession`; notification, lockscreen, Bluetooth and headset keys come for free |
+| Decode | Media3 ExoPlayer 1.11.1, two decks; audio focus is asked for once by the service, so the two do not steal it from each other mid-blend |
+| Session | `MediaSessionService` + `MediaSession`; notification, lockscreen, Bluetooth and headset keys come for free, and the session's player is re-pointed at the incoming deck when a blend starts |
 | UI state | `PlaybackController` polls the session's `Player` every 400 ms into Compose state; `STATE_ENDED` arms the queue advance |
 
 ## Why Kotlin + Jetpack Compose
@@ -110,8 +124,9 @@ mobile/
     data/History.kt            played and liked, on device, with the revision the Library reads
     data/Lyrics.kt             next → lyrics tab → browse, parsed and cached
     data/Downloads.kt          kept streams: index in prefs, files under files/kept
-    playback/PlaybackService.kt    MediaSessionService + ExoPlayer
-    playback/PlaybackController.kt session client, polled into Compose state
+    data/Settings.kt           AutoMix switch and blend length, in wavy_settings
+    playback/PlaybackService.kt    MediaSessionService, two decks, the crossfade clock
+    playback/PlaybackController.kt session client, polled into Compose state, sends the blend
     ui/WavyApp.kt              tab shell, queue ownership, auto-advance
     ui/HomeScreen.kt           shelves from live searches
     ui/SearchScreen.kt         debounced search, results
@@ -150,7 +165,9 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
 1. **Account bridge**: `WebView` login, cookie + visitor data into the InnerTube and player
    calls, then account likes, playlists and history next to the local ones.
 2. **PO token**: `bgutils-js` in the same WebView, so gated tracks resolve.
-3. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.
+3. **Beatmatching**: `TrackAnalysis` on the phone (BPM, first beat, confidence) and the desktop
+   grid/plan/servo maths on top of the two decks that are already there, so a blend can land on a
+   bar line instead of just fading.
 4. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
 5. **Download a shelf**: the same keep path over a whole queue, one at a time, with progress in
    the Library rather than a breathing tray.
@@ -161,3 +178,6 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
 - Stream resolution: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL-3.0.
 - Playback: AndroidX Media3 (Apache-2.0). Design tokens, copy and the wordmark come from the
   desktop app in this repository.
+- AutoMix: the two-deck idea and its name come from the desktop engine in this repository
+  (BitChord, AGPL-3.0). The mobile fade is an equal-power curve written against Media3, not a
+  port of that engine.

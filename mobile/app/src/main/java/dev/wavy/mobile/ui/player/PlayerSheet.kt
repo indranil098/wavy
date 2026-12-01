@@ -6,6 +6,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import dev.wavy.mobile.data.Innertube
+import dev.wavy.mobile.data.Settings
 import dev.wavy.mobile.ui.WavyIcons
 import dev.wavy.mobile.ui.glass.GlassPanel
 import dev.wavy.mobile.ui.glass.GlassState
@@ -630,7 +634,98 @@ private fun QueuePage(
                     onClick = { onSelect(i) },
                 )
             }
+            item {
+                AutoMixCard()
+            }
         }
+    }
+}
+
+/**
+ * AutoMix lives at the end of the queue because that is the thing it changes: what happens when a
+ * track runs out. Off, the queue still advances, just without a blend.
+ */
+@Composable
+private fun AutoMixCard() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp, start = 8.dp, end = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(WavyColors.surface.copy(alpha = 0.66f))
+            .border(1.dp, WavyColors.borderSoft, RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("AUTO MIX", style = WavyType.overline.copy(letterSpacing = 2.sp))
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    if (Settings.autoMix) "Fades the next track in." else "Tracks play whole.",
+                    style = WavyType.caption,
+                    color = WavyColors.textFaint,
+                )
+            }
+            WavySwitch(checked = Settings.autoMix, onChange = Settings::setMix)
+        }
+        AnimatedVisibility(visible = Settings.autoMix) {
+            Row(
+                Modifier.padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("BLEND", style = WavyType.overline.copy(letterSpacing = 2.sp))
+                Spacer(Modifier.width(2.dp))
+                listOf(6, 9, 12).forEach { seconds ->
+                    FadeChip(seconds = seconds, active = Settings.fadeSec == seconds) {
+                        Settings.setFade(seconds)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WavySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val knob by animateDpAsState(if (checked) 23.dp else 3.dp, tween(200), label = "knob")
+    val track by animateColorAsState(
+        if (checked) WavyColors.text else WavyColors.surface2,
+        tween(200),
+        label = "track",
+    )
+    Box(
+        Modifier
+            .size(width = 46.dp, height = 26.dp)
+            .clip(CircleShape)
+            .background(track)
+            .clickable { onChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .padding(start = knob)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (checked) WavyColors.bg else WavyColors.textFaint.copy(alpha = 0.7f)),
+        )
+    }
+}
+
+@Composable
+private fun FadeChip(seconds: Int, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) WavyColors.text else WavyColors.surface2.copy(alpha = 0.5f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text(
+            "$seconds s",
+            style = WavyType.caption,
+            color = if (active) WavyColors.bg else WavyColors.textFaint,
+        )
     }
 }
 

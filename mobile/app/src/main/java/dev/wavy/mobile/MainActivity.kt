@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import dev.wavy.mobile.data.Downloads
+import dev.wavy.mobile.data.Settings
 import dev.wavy.mobile.data.initLibrary
 import dev.wavy.mobile.ui.WavyApp
 import dev.wavy.mobile.ui.motion.AppMotion
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
         AppMotion.followSystemScale(this)
         initLibrary(this)
         Downloads.init(this)
+        Settings.init(this)
         requestNotificationPermission()
         // our own animation scale goes into the window's recomposer, so the off switch and speed
         // reach every animation in the app
