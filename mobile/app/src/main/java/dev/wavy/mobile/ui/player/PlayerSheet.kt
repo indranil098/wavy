@@ -143,7 +143,7 @@ fun PlayerSheet(
     val progress = remember { Animatable(0f) }
     var contentVisible by remember { mutableStateOf(expanded) }
     val dismiss = remember { Animatable(0f) }
-    val pager = rememberPagerState(pageCount = { 2 })
+    val pager = rememberPagerState(pageCount = { 3 })
 
     LaunchedEffect(expanded) {
         if (expanded) contentVisible = true
@@ -281,8 +281,8 @@ fun PlayerSheet(
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1,
                 ) { page ->
-                    if (page == 0) {
-                        ControlsPage(
+                    when (page) {
+                        0 -> ControlsPage(
                             track = track,
                             error = error,
                             liked = liked,
@@ -293,24 +293,47 @@ fun PlayerSheet(
                             hasNext = hasNext,
                             hasPrevious = hasPrevious,
                             topInset = cover + 24.dp,
-                            page = pager.currentPage,
                             onToggle = onToggle,
                             onSeek = onSeek,
                             onNext = onNext,
                             onPrevious = onPrevious,
                             onToggleLike = onToggleLike,
                         )
-                    } else {
-                        QueuePage(
+                        1 -> QueuePage(
                             queue = queue,
                             cursor = cursor,
-                            topInset = cover + 16.dp,
+                            topInset = cover + 40.dp,
                             onSelect = {
                                 onSelect(it)
                                 scope.launch { pager.animateScrollToPage(0) }
                             },
                         )
+                        else -> LyricsPage(track = track, topInset = cover + 40.dp)
                     }
+                }
+            }
+        }
+
+        // the page dots live on the sheet, not on a page, so they stay put while swiping
+        if (contentVisible) {
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTop + 72.dp + cover + 8.dp)
+                    .graphicsLayer {
+                        alpha = ((progress.value - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                    },
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                val current = pager.currentPage
+                repeat(3) { i ->
+                    Box(
+                        Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (current == i) 18.dp else 5.dp, 5.dp)
+                            .clip(CircleShape)
+                            .background(if (current == i) WavyColors.text else WavyColors.textFaint.copy(alpha = 0.4f)),
+                    )
                 }
             }
         }
@@ -480,7 +503,6 @@ private fun ControlsPage(
     hasNext: Boolean,
     hasPrevious: Boolean,
     topInset: androidx.compose.ui.unit.Dp,
-    page: Int,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
     onNext: () -> Unit,
@@ -489,20 +511,6 @@ private fun ControlsPage(
 ) {
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(topInset))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            repeat(2) { i ->
-                Box(
-                    Modifier
-                        .padding(horizontal = 3.dp)
-                        .size(if (page == i) 18.dp else 5.dp, 5.dp)
-                        .clip(CircleShape)
-                        .background(if (page == i) WavyColors.text else WavyColors.textFaint.copy(alpha = 0.4f)),
-                )
-            }
-        }
         Spacer(Modifier.weight(1f))
         Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),

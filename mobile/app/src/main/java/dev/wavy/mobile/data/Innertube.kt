@@ -82,6 +82,42 @@ object Innertube {
         }
     }
 
+    /**
+     * One InnerTube call with the same client and headers as [search], for the endpoints that
+     * only need a body: next (tabs), browse (lyrics), and their continuations.
+     */
+    suspend fun call(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("context", buildJsonObject {
+                put("client", buildJsonObject {
+                    put("clientName", CLIENT_NAME)
+                    put("clientVersion", CLIENT_VERSION)
+                    put("hl", "en")
+                    put("gl", "US")
+                })
+            })
+            body.forEach { (key, value) -> put(key, value) }
+        }.toString()
+
+        val request = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/$path?prettyPrint=false")
+            .post(payload.toRequestBody(jsonType))
+            .header("User-Agent", DESKTOP_UA)
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("X-YouTube-Client-Name", CLIENT_ID)
+            .header("X-YouTube-Client-Version", CLIENT_VERSION)
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val text = response.body.string()
+            if (!response.isSuccessful) throw IOException("YouTube Music answered HTTP ${response.code}")
+            json.parseToJsonElement(text) as? JsonObject
+                ?: throw IOException("YouTube Music answered with no body")
+        }
+    }
+
     private fun collectRenderers(element: JsonElement, out: MutableList<JsonObject>) {
         when (element) {
             is JsonObject -> {

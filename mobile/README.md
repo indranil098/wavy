@@ -23,6 +23,11 @@ the queue, seeks, skips, and carries the queue on by itself when a track ends.
 - **Player sheet.** One cover laid out per frame between the mini bar's thumbnail and the big
   cover, blurred copy of the art behind it; two pages (controls, queue) inside a pager; queue
   rows are tappable and the active one is marked.
+- **Lyrics.** The third page of the player. They come from the same watch-next response that draws
+  the player: the Lyrics tab carries a browse id, browsing it returns one description shelf of
+  plain lines, and the page credits the source it was given (`Source: LyricFind`). YouTube Music
+  only ships timing for some tracks, so these are unsynced: each line arrives as it scrolls in
+  rather than pretending to follow the music.
 - **Mini player.** Glass bar with the same artwork, press tilt, pull up to open, pull down to
   dismiss.
 - **Notification permission** is requested once on Android 13+, since the media notification is
@@ -76,7 +81,8 @@ drag never recomposes the player.
 | Player sheet | `ui/player/PlayerSheet.kt` | `spring(dampingRatio = 0.96f, stiffness = 80f)`; a release faster than 300 dp/s goes the way the finger went, otherwise 36 dp commits. The root box holds the pull, so dragging the artwork (or any non-scrolling area) collapses the sheet while the queue still scrolls under the same finger |
 | Cover morph | same | one `Layout` interpolating rect and corner radius between the mini thumbnail (44 dp, r 13) and the big cover (r 28), drawn over both pages |
 | Backdrop | same | the same art at full size, `blur(80.dp)`, under a three-stop vertical gradient |
-| Pages | same | `HorizontalPager`: controls ↔ queue, dots follow the settled page, queue selection returns to the controls |
+| Pages | same | `HorizontalPager`: controls ↔ queue ↔ lyrics, dots live on the sheet so they hold still while swiping, queue selection returns to the controls |
+| Lyric lines | `ui/player/LyricsPage.kt` | each line rises 14 dp and fades over 320 ms as it is scrolled into view, staggered across the batch |
 | Mini bar | same | press tilt up to 6° toward the finger, 0.97 scale, pull down 48 dp to dismiss |
 | Nav pill | `ui/component/WavyNavBar.kt` | one shape; lead edge `spring(0.82, 700)`, trail `spring(0.82, 320)` |
 | Press bounce | `Modifier.pressBounce` | `spring(1f, 1600)` down, `spring(0.38, 520)` back with overshoot |
@@ -93,6 +99,7 @@ mobile/
     data/Innertube.kt          InnerTube search client
     data/Streams.kt            NewPipeExtractor resolution + LRU cache
     data/History.kt            played and liked, on device, with the revision the Library reads
+    data/Lyrics.kt             next → lyrics tab → browse, parsed and cached
     playback/PlaybackService.kt    MediaSessionService + ExoPlayer
     playback/PlaybackController.kt session client, polled into Compose state
     ui/WavyApp.kt              tab shell, queue ownership, auto-advance
@@ -100,6 +107,7 @@ mobile/
     ui/SearchScreen.kt         debounced search, results
     ui/LibraryScreen.kt        account placeholder
     ui/player/PlayerSheet.kt   morphing sheet, controls page, queue page
+    ui/player/LyricsPage.kt    the words, third page
     ui/glass/GlassKit.kt       recorded-layer glass
     ui/Icons.kt                hand-built ImageVectors (no icon dependency)
     ui/WaveMark.kt             canvas wordmark
@@ -132,9 +140,9 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
 1. **Account bridge**: `WebView` login, cookie + visitor data into the InnerTube and player
    calls, then account likes, playlists and history next to the local ones.
 2. **PO token**: `bgutils-js` in the same WebView, so gated tracks resolve.
-3. **Lyrics**: timed lyrics with the line-blur treatment, morphing out of the cover card.
+3. **Downloads**: keep a resolved stream on disk and play it with the radio off.
 4. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.
-5. **Downloads**: offline cache of resolved streams for the last N tracks.
+5. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
 
 ## Attribution
 
