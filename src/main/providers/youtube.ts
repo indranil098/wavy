@@ -1601,8 +1601,8 @@ interface CachedStream {
   url: string;
   quality: QualityInfo;
   ts: number;
-  /** set when resolved from an alternate source (monochrome / jiosaavn) */
-  source?: 'monochrome' | 'jiosaavn' | 'youtube';
+  /** set when resolved from an alternate source (addon / monochrome / jiosaavn) */
+  source?: 'addon' | 'monochrome' | 'jiosaavn' | 'youtube';
   /** track metadata kept for re-routing when this source dies */
   track?: { videoId: string; title: string; author: string; album?: string; duration?: number; isrc?: string };
   /** match confidence when resolved via an alternate source */

@@ -337,6 +337,9 @@ export function installMockWavy(): void {
       };
     },
     async libraryPatch() {},
+    async addonProbe() {
+      return { ok: false, error: 'Add-ons need the desktop app.' } as const;
+    },
     async imgdata(url: string) {
       return url;
     },

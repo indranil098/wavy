@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useStore } from '../store';
 import { Icon } from './Icons';
 import { OutputSettings } from './OutputSettings';
@@ -68,6 +68,13 @@ export function Settings() {
   const setStreamSource = useStore((s) => s.setStreamSource);
   const losslessBase = useStore((s) => s.losslessBase);
   const setLosslessBase = useStore((s) => s.setLosslessBase);
+  const addons = useStore((s) => s.addons);
+  const addAddon = useStore((s) => s.addAddon);
+  const removeAddon = useStore((s) => s.removeAddon);
+  const setAddonEnabled = useStore((s) => s.setAddonEnabled);
+  const [addonAddress, setAddonAddress] = useState('');
+  const [addonNote, setAddonNote] = useState<string | null>(null);
+  const [addonBusy, setAddonBusy] = useState(false);
   const auth = useStore((s) => s.auth);
   const setAuth = useStore((s) => s.setAuth);
   const [busy, setBusy] = useState(false);
@@ -106,6 +113,22 @@ export function Settings() {
     if (providers.length) return;
     void window.wavy.providers().then((list) => useStore.setState({ providers: list }));
   }, [providers.length]);
+
+  async function installAddon(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const address = addonAddress.trim();
+    if (!address || addonBusy) return;
+    setAddonBusy(true);
+    setAddonNote(null);
+    const error = await addAddon(address);
+    setAddonBusy(false);
+    if (error) {
+      setAddonNote(error);
+      return;
+    }
+    setAddonAddress('');
+    setAddonNote('Added. Auto asks it before the shared lossless pool.');
+  }
 
   return (
     <div className="page settings-page">
@@ -322,6 +345,7 @@ export function Settings() {
                   <select value={streamSource} onChange={(e) => setStreamSource(e.target.value)}>
                     <option value="auto">Auto (best available)</option>
                     <option value="monochrome">Lossless · CD &amp; hi-res FLAC</option>
+                    <option value="addon">Add-ons · Qobuz &amp; community</option>
                     <option value="jiosaavn">JioSaavn · 320 kbps AAC</option>
                     <option value="youtube">YouTube Music · opus</option>
                   </select>
@@ -344,6 +368,60 @@ export function Settings() {
                     />
                   </div>
                 )}
+                <div className="settings-row settings-row-stack">
+                  <div className="settings-label">
+                    <span>Add-ons</span>
+                    <small>
+                      Community sources that answer search and stream directly, like Resonance for
+                      Qobuz FLAC. Enabled ones are asked before the shared lossless pool.
+                    </small>
+                  </div>
+                  <ul className="settings-addons">
+                    {addons.map((addon) => (
+                      <li key={addon.base} className={addon.enabled ? 'settings-addon is-on' : 'settings-addon'}>
+                        <button
+                          type="button"
+                          className="settings-addon-toggle"
+                          role="switch"
+                          aria-checked={addon.enabled}
+                          aria-label={`${addon.enabled ? 'Disable' : 'Enable'} ${addon.name}`}
+                          onClick={() => setAddonEnabled(addon.base, !addon.enabled)}
+                        >
+                          <span className={addon.enabled ? 'switch is-on' : 'switch'} aria-hidden="true">
+                            <i />
+                          </span>
+                        </button>
+                        <span className="settings-addon-text">
+                          <strong>{addon.name}</strong>
+                          <small>{addon.base.replace(/^https?:\/\//, '')}</small>
+                        </span>
+                        <button
+                          type="button"
+                          className="settings-addon-remove"
+                          onClick={() => removeAddon(addon.base)}
+                          aria-label={`Remove ${addon.name}`}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                    {!addons.length && <li className="settings-addon-empty">No add-ons installed.</li>}
+                  </ul>
+                  <form className="settings-addon-form" onSubmit={installAddon}>
+                    <input
+                      type="text"
+                      spellCheck={false}
+                      placeholder="https://addon.example/manifest.json"
+                      aria-label="Add-on manifest address"
+                      value={addonAddress}
+                      onChange={(e) => setAddonAddress(e.target.value)}
+                    />
+                    <button type="submit" disabled={addonBusy || !addonAddress.trim()}>
+                      {addonBusy ? 'Checking…' : 'Add'}
+                    </button>
+                  </form>
+                  {addonNote && <p className="settings-addon-note">{addonNote}</p>}
+                </div>
                 <div className="settings-row">
                   <div className="settings-label">
                     <span>Default volume</span>
@@ -369,7 +447,9 @@ export function Settings() {
                         ? 'Lossless draws on a pool of CD and hi-res FLAC instances, rotating to the next one when a host fails or rate-limits.'
                         : streamSource === 'auto'
                           ? 'Auto prefers lossless FLAC (CD or hi-res), then 320 kbps AAC, then YouTube opus.'
-                          : streamSource === 'jiosaavn'
+                          : streamSource === 'addon'
+                            ? 'Add-ons are community hosts. Resonance answers with Qobuz Hi-Res FLAC; the shared pool is skipped while one is selected.'
+                            : streamSource === 'jiosaavn'
                             ? 'JioSaavn tops out at 320 kbps AAC, so there is no lossless source.'
                             : 'YouTube Music streams opus, so there is no lossless source.'}
                     </small>

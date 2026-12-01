@@ -13,6 +13,7 @@ import {
   PIP_VISIBILITY
 } from '../shared/pip';
 import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from '../shared/pip';
+import type { AddonRef } from '../shared/addons';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
 contextBridge.exposeInMainWorld('wavy', {
@@ -63,9 +64,10 @@ contextBridge.exposeInMainWorld('wavy', {
       likes?: Record<string, boolean>;
       likedTracks?: Track[];
       session?: { queue: Track[]; index: number } | null;
-      settings?: { streamSource?: string; losslessBase?: string };
+      settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
+  addonProbe: (address: string) => ipcRenderer.invoke('wavy:addon:probe', address),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),
   onQuality: (
     cb: (info: {
@@ -73,7 +75,7 @@ contextBridge.exposeInMainWorld('wavy', {
       quality?: QualityInfo;
       rerouted?: boolean;
       upgraded?: boolean;
-      upgrading?: 'monochrome' | 'jiosaavn';
+      upgrading?: 'addon' | 'monochrome' | 'jiosaavn';
     }) => void
   ) => {
     ipcRenderer.on('wavy:quality', (_e, info) => cb(info));

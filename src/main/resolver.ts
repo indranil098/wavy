@@ -4,6 +4,7 @@ import { MIN_CONFIDENCE, resolveFromSource } from './providers/streamSources';
 import { cacheStream, resolveStream, streamCache, lookupVideoMetadata } from './providers/youtube';
 import { invalidateMime } from './mimeCache';
 import { getLibrary, loadLibrary } from './library';
+import type { AddonRef } from '../shared/addons';
 
 type StreamTrack = {
   videoId: string;
@@ -14,23 +15,30 @@ type StreamTrack = {
   isrc?: string;
 };
 
-type PremiumSource = 'monochrome' | 'jiosaavn';
+type PremiumSource = 'addon' | 'monochrome' | 'jiosaavn';
 
-/** The order an auto play upgrades through, best first. */
-const UPGRADE_ORDER: PremiumSource[] = ['monochrome', 'jiosaavn'];
+/**
+ * The order an auto play upgrades through, best first. The user's own add-ons
+ * lead: they are the only lossless sources the user chose explicitly, and one
+ * that answers is usually the fastest of the three.
+ */
+const UPGRADE_ORDER: PremiumSource[] = ['addon', 'monochrome', 'jiosaavn'];
 
 /**
  * The user's own lossless host, if they configured one. Read here rather than in
  * the provider so streamSources stays free of electron and testable on its own.
  */
 let libraryLoaded = false;
-function losslessOpts(): { losslessBase?: string } {
+function losslessOpts(): { losslessBase?: string; addons?: AddonRef[] } {
   if (!libraryLoaded) {
     loadLibrary();
     libraryLoaded = true;
   }
-  const base = getLibrary().settings.losslessBase;
-  return base ? { losslessBase: base } : {};
+  const { losslessBase, addons } = getLibrary().settings;
+  return {
+    ...(losslessBase ? { losslessBase } : {}),
+    ...(addons?.length ? { addons } : {})
+  };
 }
 
 type QualityEvent = {
@@ -182,9 +190,9 @@ export async function rerouteOnFailure(videoId: string, failedSource?: string): 
   invalidateMime(videoId);
   // try the remaining sources, then YouTube as the final safety net
   if (track) {
-    const order: Array<'monochrome' | 'jiosaavn'> = failedSource
-      ? (['monochrome', 'jiosaavn'].filter((s) => s !== failedSource) as Array<'monochrome' | 'jiosaavn'>)
-      : ['jiosaavn', 'monochrome'];
+    const order: PremiumSource[] = failedSource
+      ? (UPGRADE_ORDER.filter((s) => s !== failedSource) as PremiumSource[])
+      : ['addon', 'jiosaavn', 'monochrome'];
     for (const s of order) {
       const r = await resolveFromSource(s, track, losslessOpts()).catch(() => null);
       if (r && r.confidence >= MIN_CONFIDENCE) {

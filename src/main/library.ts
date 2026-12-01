@@ -2,6 +2,8 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Track } from '../shared/types';
+import type { AddonRef } from '../shared/addons';
+import { DEFAULT_ADDONS, normaliseAddonBase } from '../shared/addons';
 
 /**
  * Shape of the video→song cache. Bump when the matching rules change, so maps
@@ -18,7 +20,7 @@ export interface LibraryData {
   /** last queue + index for session restore */
   session: { queue: Track[]; index: number } | null;
   /** app settings persisted here so they follow the library file */
-  settings: { streamSource?: string; losslessBase?: string };
+  settings: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
   /**
    * Music-video id → the catalogue release Liked Music shows in its place.
    *
@@ -42,6 +44,44 @@ const EMPTY: LibraryData = {
   audioMisses: {},
   audioVersionsV: AUDIO_CACHE_VERSION
 };
+
+/**
+ * Add-ons are user-editable data, so a hand-edited or half-written list must
+ * never reach a fetch: drop entries without a usable base and keep the shipped
+ * preset for libraries that predate the field.
+ */
+export function sanitiseAddons(input: unknown): AddonRef[] {
+  if (!Array.isArray(input)) return DEFAULT_ADDONS.map((a) => ({ ...a }));
+  const seen = new Set<string>();
+  const out: AddonRef[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Partial<AddonRef>;
+    const base = typeof entry.base === 'string' ? normaliseAddonBase(entry.base) : null;
+    if (!base || seen.has(base)) continue;
+    seen.add(base);
+    let host = base;
+    try {
+      host = new URL(base).host;
+    } catch {
+      /* normaliseAddonBase already proved this parses */
+    }
+    const settings: Record<string, string> = {};
+    if (entry.settings && typeof entry.settings === 'object') {
+      for (const [k, v] of Object.entries(entry.settings)) {
+        if (typeof v === 'string' && k) settings[k] = v;
+      }
+    }
+    out.push({
+      id: typeof entry.id === 'string' && entry.id ? entry.id : base,
+      name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : host,
+      base,
+      enabled: entry.enabled !== false,
+      settings: Object.keys(settings).length ? settings : undefined
+    });
+  }
+  return out.slice(0, 20);
+}
 
 let data: LibraryData = { ...EMPTY };
 let saveTimer: NodeJS.Timeout | undefined;
@@ -103,6 +143,11 @@ export function loadLibrary(): LibraryData {
       })
       .slice(0, 500);
     const cacheCurrent = parsed.audioVersionsV === AUDIO_CACHE_VERSION;
+    const settings: LibraryData['settings'] =
+      parsed.settings && typeof parsed.settings === 'object' ? {
+        ...parsed.settings,
+        addons: sanitiseAddons(parsed.settings.addons)
+      } : { addons: sanitiseAddons(undefined) };
     data = {
       recents,
       likes,
@@ -110,7 +155,7 @@ export function loadLibrary(): LibraryData {
       audioVersions: cacheCurrent && parsed.audioVersions && typeof parsed.audioVersions === 'object' ? parsed.audioVersions : {},
       audioMisses: cacheCurrent && parsed.audioMisses && typeof parsed.audioMisses === 'object' ? parsed.audioMisses : {},
       audioVersionsV: AUDIO_CACHE_VERSION,
-      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+      settings,
       session:
         parsed.session?.queue?.length
           ? { queue: parsed.session.queue, index: Math.max(0, parsed.session.index ?? 0) }
@@ -130,7 +175,11 @@ export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
   if (patch.recents) data.recents = patch.recents.slice(0, 100);
   if (patch.likes) data.likes = patch.likes;
   if (Array.isArray(patch.likedTracks)) data.likedTracks = patch.likedTracks.slice(0, 500);
-  if (patch.settings) data.settings = { ...data.settings, ...patch.settings };
+  if (patch.settings) {
+    data.settings = { ...data.settings, ...patch.settings };
+    // the renderer sends the whole list; keep only entries that can be fetched
+    if ('addons' in patch.settings) data.settings.addons = sanitiseAddons(patch.settings.addons);
+  }
   if (patch.session !== undefined) {
     data.session = patch.session?.queue?.length
       ? { queue: patch.session.queue, index: Math.max(0, patch.session.index ?? 0) }

@@ -3,6 +3,8 @@ import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
 import { loadLibrary, getLibrary, patchLibrary } from './library';
+import { probeAddon } from './addons';
+import type { AddonRef } from '../shared/addons';
 import {
   openAuthWindow,
   signOut,
@@ -371,9 +373,13 @@ export function registerIpc() {
 
   ipcMain.handle(
     'wavy:library:patch',
-    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string; losslessBase?: string } }) =>
+    (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] } }) =>
       patchLibrary(patch)
   );
+
+  // vet a pasted manifest before it reaches the library, so a bad address is a
+  // sentence in Settings instead of a silent miss at playback
+  ipcMain.handle('wavy:addon:probe', (_e, address: string) => probeAddon(String(address ?? '')));
 
   // CORS-proof image bytes for canvas color extraction — proxied through main
   // (re-insertion LRU: clearing wholesale used to evict the art on screen)

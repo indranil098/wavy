@@ -3,6 +3,7 @@ import type { FeedItem, MoodItem } from './feed';
 import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
 import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from './pip';
+import type { AddonProbe, AddonRef } from './addons';
 
 interface SearchItemShape {
   id: string;
@@ -136,15 +137,17 @@ declare global {
         likes: Record<string, boolean>;
         likedTracks: Track[];
         session: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string; losslessBase?: string };
+        settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
       }>;
       libraryPatch(patch: {
         recents?: Track[];
         likes?: Record<string, boolean>;
         likedTracks?: Track[];
         session?: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string; losslessBase?: string };
+        settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
       }): Promise<unknown>;
+      /** vet a pasted manifest; resolves with an error sentence when it cannot be installed */
+      addonProbe(address: string): Promise<AddonProbe>;
       imgdata(url: string): Promise<string>;
       onQuality(
         cb: (info: {
@@ -154,7 +157,7 @@ declare global {
           /** a better source was found and swapped in under the running track */
           upgraded?: boolean;
           /** the background search for a better source started / gave up */
-          upgrading?: 'monochrome' | 'jiosaavn';
+          upgrading?: 'addon' | 'monochrome' | 'jiosaavn';
         }) => void
       ): void;
       appVersion(): Promise<string>;

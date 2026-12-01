@@ -4,11 +4,13 @@ import { artistOverlap, levenshtein, matchKey } from './lyricsUtil';
 /* ------------------------------------------------------------------ types */
 
 import type { QualityInfo } from '../../shared/types';
+import type { AddonRef } from '../../shared/addons';
+import { DEFAULT_ADDONS } from '../../shared/addons';
 
 export interface ResolvedStream {
   url: string;
   quality: QualityInfo;
-  source: 'monochrome' | 'jiosaavn' | 'youtube';
+  source: 'monochrome' | 'jiosaavn' | 'addon' | 'youtube';
   /** 0–1 confidence that this is the requested recording */
   confidence: number;
   /** |Δ| between the candidate and the requested duration, in seconds */
@@ -16,7 +18,7 @@ export interface ResolvedStream {
 }
 
 export interface StreamSource {
-  id: 'monochrome' | 'jiosaavn' | 'youtube';
+  id: 'monochrome' | 'jiosaavn' | 'addon' | 'youtube';
   name: string;
   note: string;
   resolve(track: { videoId: string; title: string; author: string; album?: string; duration?: number; isrc?: string }): Promise<ResolvedStream | null>;
@@ -687,21 +689,188 @@ async function jiosaavnResolve(track: {
   return null;
 }
 
+/* ----------------------------------------------------------------- add-ons */
+
+/** A search hit in the shape community add-ons answer with. */
+interface AddonHit {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  duration?: number;
+  isrc?: string;
+}
+
+type AddonMatch = { hit: AddonHit; confidence: number; durationDelta?: number };
+
+function addonRequestUrl(base: string, path: string, params: Record<string, string>): string {
+  const url = new URL(base.replace(/\/+$/, '') + path);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
+async function addonJson(url: string): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6000)
+    });
+    noteHostResult(url, res.status);
+    if (!res.ok) {
+      console.log(`[wavy] addon ${hostOf(url)} ${res.status}`);
+      return null;
+    }
+    const body: unknown = await res.json().catch(() => null);
+    return body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch (err) {
+    noteHostFailure(url, isHang(err));
+    return null;
+  }
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** Read whichever list shape the add-on answered search with. */
+function addonHits(body: Record<string, unknown>): AddonHit[] {
+  const list = Array.isArray(body.tracks)
+    ? body.tracks
+    : Array.isArray(body.results)
+      ? body.results
+      : Array.isArray(body.data)
+        ? body.data
+        : [];
+  return list.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return [];
+    const r = raw as Record<string, unknown>;
+    const id = text(r.id) || text(r.trackId);
+    if (!id) return [];
+    const artists = Array.isArray(r.artists)
+      ? r.artists.map((a) => text((a as { name?: unknown })?.name) || text(a)).filter(Boolean)
+      : [];
+    const duration =
+      typeof r.duration === 'number'
+        ? r.duration
+        : typeof r.durationMs === 'number'
+          ? Math.round(r.durationMs / 1000)
+          : typeof r.duration_ms === 'number'
+            ? Math.round(r.duration_ms / 1000)
+            : undefined;
+    return [
+      {
+        id,
+        title: text(r.title) || text(r.name),
+        artist: text(r.artist) || text(r.artists) || artists.join(', ') || text(r.artistName),
+        album: text(r.album) || undefined,
+        duration,
+        isrc: text(r.isrc) || undefined
+      }
+    ];
+  });
+}
+
+function addonBitrate(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return n > 10_000 ? Math.round(n / 1000) : Math.round(n);
+}
+
+/** The `/stream` reply describes the master; trust it before probing bytes. */
+function addonQuality(reply: Record<string, unknown>): QualityInfo | null {
+  const codec = `${text(reply.codec)} ${text(reply.format)}`.toLowerCase();
+  const rate = typeof reply.sampleRate === 'number' ? reply.sampleRate : undefined;
+  const depth = typeof reply.bitDepth === 'number' ? reply.bitDepth : undefined;
+  const bitrate = addonBitrate(reply.bitrate);
+  if (/flac|alac|wav|pcm/.test(codec) || (depth ?? 0) >= 16) {
+    const sr = rate ?? 44100;
+    return {
+      codec: /alac/.test(codec) ? 'ALAC' : 'FLAC',
+      sampleRate: sr,
+      bitrate: bitrate ?? flacBitrate(depth ?? 16, sr),
+      kind: 'lossless'
+    };
+  }
+  if (/aac|mp4|m4a/.test(codec)) {
+    return { codec: 'AAC', sampleRate: rate ?? 44100, bitrate: bitrate ?? 320, kind: 'high' };
+  }
+  if (/opus|vorbis|ogg|mp3/.test(codec)) {
+    return {
+      codec: /opus/.test(codec) ? 'OPUS' : 'MP3',
+      sampleRate: rate ?? 44100,
+      bitrate: bitrate ?? 320,
+      kind: 'high'
+    };
+  }
+  return null;
+}
+
+/**
+ * Ask the user's add-ons in their order. Each is a search plus a stream call,
+ * so a dead one costs two timeouts at most — after which the host breaker keeps
+ * it out of the way for ten minutes.
+ */
+export async function addonResolve(
+  track: MatchInput,
+  addons: AddonRef[] = DEFAULT_ADDONS
+): Promise<ResolvedStream | null> {
+  const query = searchQuery(track);
+  for (const addon of addons) {
+    if (!addon?.enabled) continue;
+    const base = (addon.base ?? '').replace(/\/+$/, '');
+    if (!base || hostDown(base)) continue;
+    const settings = addon.settings ?? {};
+    const body = await addonJson(addonRequestUrl(base, '/search', { q: query, limit: '20', ...settings }));
+    if (!body) continue;
+    const scored: AddonMatch[] = addonHits(body)
+      .map((hit) => {
+        const match = scoreCandidate(
+          { title: hit.title, artists: hit.artist, album: hit.album, duration: hit.duration, isrc: hit.isrc },
+          track
+        );
+        return match ? { hit, ...match } : null;
+      })
+      .filter((c): c is AddonMatch => c !== null)
+      .sort((a, b) => b.confidence - a.confidence);
+    for (const { hit, confidence, durationDelta } of scored.slice(0, 3)) {
+      if (confidence < MIN_CONFIDENCE) break;
+      const reply = await addonJson(addonRequestUrl(base, `/stream/${encodeURIComponent(hit.id)}`, settings));
+      const url = reply && /^https?:\/\//i.test(text(reply.url)) ? text(reply.url) : null;
+      if (!url) continue;
+      const quality =
+        (reply && addonQuality(reply)) ??
+        (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;
+      console.log(
+        `[wavy] addon ${addon.name || hostOf(base)} conf=${confidence.toFixed(2)} → ${quality.codec} ${quality.bitrate}k`
+      );
+      return { url, quality, source: 'addon', confidence, durationDelta };
+    }
+  }
+  return null;
+}
+
 /* ---------------------------------------------------------------- registry */
 
 export const STREAM_SOURCES: StreamSource[] = [
   // one source, the whole community pool: CD and hi-res FLAC, whichever host
   // answers first with a confident match
   { id: 'monochrome', name: 'Lossless', note: 'CD & hi-res FLAC', resolve: monochromeResolve },
-  { id: 'jiosaavn', name: 'JioSaavn', note: '320 kbps AAC', resolve: jiosaavnResolve }
+  { id: 'jiosaavn', name: 'JioSaavn', note: '320 kbps AAC', resolve: jiosaavnResolve },
+  // the user's own add-ons: Qobuz/TIDAL FLAC through a community host
+  { id: 'addon', name: 'Add-ons', note: 'community lossless sources', resolve: (t) => addonResolve(t) }
 ];
 
 export async function resolveFromSource(
   source: string,
   track: { videoId: string; title: string; author: string; album?: string; duration?: number },
-  opts: { losslessBase?: string } = {}
+  opts: { losslessBase?: string; addons?: AddonRef[] } = {}
 ): Promise<ResolvedStream | null> {
   if (source === 'jiosaavn') return jiosaavnResolve(track);
+  if (source === 'addon') return addonResolve(track, opts.addons);
   if (source === 'monochrome') return monochromeResolve(track, opts.losslessBase);
   return null;
 }

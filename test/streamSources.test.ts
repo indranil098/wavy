@@ -288,3 +288,88 @@ describe('the pool as one source', () => {
     expect(r).toBeNull();
   });
 });
+
+describe('community add-ons', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const ADDON = { id: 'dev.test.addon', name: 'Test', base: 'https://addon.test', enabled: true };
+
+  async function loadWith(routes: Record<string, unknown>) {
+    vi.resetModules();
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      for (const key of Object.keys(routes)) {
+        if (!url.includes(key)) continue;
+        const route = routes[key];
+        if (route instanceof Response) return route;
+        return new Response(JSON.stringify(route), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { mod: await import('../src/main/providers/streamSources'), fetchMock };
+  }
+
+  it('resolves a track through the add-on of a Qobuz host', async () => {
+    const { mod } = await loadWith({
+      'addon.test/search': {
+        tracks: [
+          { id: 'qo:1~INS172300194', title: 'Kesariya', artist: 'Pritam', duration: 257, isrc: 'INS172300194' }
+        ]
+      },
+      'addon.test/stream': {
+        url: 'https://cdn.test/a.flac',
+        codec: 'flac',
+        sampleRate: 44100,
+        bitDepth: 24,
+        bitrate: 1481760
+      }
+    });
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257, isrc: 'INS172300194' },
+      [ADDON]
+    );
+    expect(r?.source).toBe('addon');
+    expect(r?.url).toBe('https://cdn.test/a.flac');
+    expect(r?.quality).toEqual({ codec: 'FLAC', sampleRate: 44100, bitrate: 1482, kind: 'lossless' });
+    expect(r?.confidence).toBe(1);
+  });
+
+  it('skips an add-on whose best hit is a different recording', async () => {
+    const { mod, fetchMock } = await loadWith({
+      'addon.test/search': { tracks: [{ id: 'x', title: 'Some Other Song', artist: 'Nobody', duration: 120 }] }
+    });
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [ADDON]
+    );
+    expect(r).toBeNull();
+    expect(fetchMock.mock.calls.every(([u]) => !String(u).includes('/stream/'))).toBe(true);
+  });
+
+  it('never asks a disabled add-on, and sends its settings on every request', async () => {
+    const { mod, fetchMock } = await loadWith({
+      'addon.test/search': {
+        tracks: [{ id: 'qo:9', title: 'Kesariya', artist: 'Pritam', duration: 257 }]
+      },
+      'addon.test/stream': { url: 'https://cdn.test/b.flac', codec: 'flac', sampleRate: 96000, bitDepth: 24 }
+    });
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [
+        { ...ADDON, base: 'https://off.test', enabled: false },
+        { ...ADDON, settings: { quality: 'hires_only' } }
+      ]
+    );
+    expect(r?.quality.sampleRate).toBe(96000);
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.startsWith('https://off.test'))).toBe(false);
+    expect(urls.every((u) => u.includes('quality=hires_only'))).toBe(true);
+  });
+});

@@ -19,6 +19,8 @@ import {
 import { buildDailyFallback, trackToFeedItem } from '../../shared/daily';
 import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
+import type { AddonRef } from '../../shared/addons';
+import { DEFAULT_ADDONS } from '../../shared/addons';
 import { AutoDJ, type TransitionMode } from './audio/autodj';
 import { audio, backDeck, decks, flipFront, isFront, restoreFrontMix, resumeAudio, setUserVolume } from './audio/decks';
 
@@ -194,6 +196,8 @@ interface PlayerStore {
   streamSource: string;
   /** your own lossless instance (hifi-api or monochrome), empty when unset */
   losslessBase: string;
+  /** community add-ons, in the order they are asked */
+  addons: AddonRef[];
   /** Mochy rule: animation speed is a user setting (×0.5 – ×2) */
   motionSpeed: number;
   /** Decorative blur (glass, artwork blur-up, dial glow). Off for max scroll smoothness. */
@@ -262,6 +266,10 @@ interface PlayerStore {
   setStreamSource: (s: string) => void;
   /** your own lossless instance, used ahead of the shared pool */
   setLosslessBase: (url: string) => void;
+  /** vet and install a pasted manifest; resolves with the reason when it fails */
+  addAddon: (address: string) => Promise<string | null>;
+  removeAddon: (base: string) => void;
+  setAddonEnabled: (base: string, enabled: boolean) => void;
   setMotionSpeed: (v: number) => void;
   setBlurEffects: (v: boolean) => void;
   play: (queue: Track[], index: number, source?: string | null) => void;
@@ -646,6 +654,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   suggestionsOpen: false,
   streamSource: 'auto',
   losslessBase: '',
+  addons: DEFAULT_ADDONS,
   motionSpeed: (() => {
     const v = Number(localStorage.getItem('wavy-speed') ?? '1');
     return v >= 0.5 && v <= 2 ? v : 1;
@@ -1096,6 +1105,31 @@ export const useStore = create<PlayerStore>((set, get) => ({
     void window.wavy.libraryPatch({ settings: { losslessBase: url.trim() } });
   },
 
+  addAddon: async (address) => {
+    const probe = await window.wavy.addonProbe(address).catch(() => null);
+    if (!probe?.ok || !probe.addon) return probe?.error ?? 'That add-on could not be reached.';
+    const installed = probe.addon;
+    const current = useStore.getState().addons;
+    const next = current.some((a) => a.base === installed.base)
+      ? current.map((a) => (a.base === installed.base ? { ...a, enabled: true } : a))
+      : [...current, installed];
+    set({ addons: next });
+    void window.wavy.libraryPatch({ settings: { addons: next } });
+    return null;
+  },
+
+  removeAddon: (base) => {
+    const next = useStore.getState().addons.filter((a) => a.base !== base);
+    set({ addons: next });
+    void window.wavy.libraryPatch({ settings: { addons: next } });
+  },
+
+  setAddonEnabled: (base, enabled) => {
+    const next = useStore.getState().addons.map((a) => (a.base === base ? { ...a, enabled } : a));
+    set({ addons: next });
+    void window.wavy.libraryPatch({ settings: { addons: next } });
+  },
+
   setMotionSpeed: (v) => {
     const clamped = Math.min(2, Math.max(0.5, v));
     localStorage.setItem('wavy-speed', String(clamped));
@@ -1400,6 +1434,7 @@ void (async () => {
     };
     if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
     if (lib.settings?.losslessBase) state.losslessBase = lib.settings.losslessBase;
+    if (Array.isArray(lib.settings?.addons)) state.addons = lib.settings.addons;
     if (lib.session?.queue?.length) {
       state.queue = lib.session.queue;
       state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
