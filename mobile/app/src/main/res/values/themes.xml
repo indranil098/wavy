@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Wavy" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wavy_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

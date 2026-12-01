@@ -1,0 +1,139 @@
+# Wavy Mobile
+
+The Android client for Wavy, built next to `web/` (the Electron app) rather than as a wrapper
+around it: native Kotlin + Jetpack Compose, one language from the network layer to the last
+spring.
+
+Verified on a vivo V2251 (Android 15, arm64-v8a, 1260×2800, density 2.7): installs, launches,
+searches live, resolves and plays audio through ExoPlayer, keeps playing in the background and
+on the lockscreen, morphs the mini player into the full player, pages between the controls and
+the queue, seeks, skips, and carries the queue on by itself when a track ends.
+
+## What runs today
+
+- **Playback.** `Streams` resolves a YouTube Music watch id to a real audio URL with
+  NewPipeExtractor; `PlaybackService` (a `MediaSessionService`) plays it with Media3/ExoPlayer
+  1.11.1. Verified on device: `state=PLAYING(3)`, metadata `Apocalypse · 4:51` on the session,
+  seek to 96 % ends the track and the queue advances one step, exactly one.
+- **Home.** Five shelves — top songs, late night, chill indie, Bollywood hits, lo-fi — fetched
+  in parallel from live `search` calls and filtered to songs and albums, so a shelf is a
+  playable queue. Tapping a card starts that shelf at that card.
+- **Search.** 350 ms debounce, suggestion chips, thumbnails, durations, error state; a result
+  becomes the queue for the player.
+- **Player sheet.** One cover laid out per frame between the mini bar's thumbnail and the big
+  cover, blurred copy of the art behind it; two pages (controls, queue) inside a pager; queue
+  rows are tappable and the active one is marked.
+- **Mini player.** Glass bar with the same artwork, press tilt, pull up to open, pull down to
+  dismiss.
+- **Library.** The account bridge placeholder: signing in needs the WebView cookie hop that has
+  not landed yet.
+
+### What is honestly not here yet
+
+Playback is anonymous. There is no PO token and no cookie bridge, so account-only features
+(likes, playlists, history), AutoMix, and gapless playback are not shipped, and a video whose
+player response needs a token can fail to resolve. Lyrics are not ported either.
+
+## Playback pipeline
+
+| Stage | Implementation |
+| --- | --- |
+| Resolve | `NewPipeExtractor` v0.27.1, `StreamInfo.getInfo(ServiceList.YouTube, "https://music.youtube.com/watch?v=<id>")`, first audio-only stream; LRU cache of 12, next track prefetched in the background |
+| Decode | Media3 ExoPlayer 1.11.1, one instance, audio focus and becoming-noisy handled by the session |
+| Session | `MediaSessionService` + `MediaSession`; notification, lockscreen, Bluetooth and headset keys come for free |
+| UI state | `PlaybackController` polls the session's `Player` every 400 ms into Compose state; `STATE_ENDED` arms the queue advance |
+
+## Why Kotlin + Jetpack Compose
+
+The desktop app is Electron because it needs Chromium: BotGuard PO tokens, cookie auth, and
+`youtubei.js`. On a phone none of that has to live in a browser tab:
+
+| Need | Desktop | Android |
+| --- | --- | --- |
+| Catalogue / metadata | `youtubei.js` in the main process | InnerTube `search`/`browse` over OkHttp, parsed with kotlinx.serialization |
+| Audio | two Web Audio decks + Signalsmith stretch | Media3/ExoPlayer + MediaSession (background, lockscreen, Bluetooth) |
+| PO token | hidden BrowserWindow + BotGuard | WebView running `bgutils-js`, cookie handed back to OkHttp |
+| UI | React + framer-motion | Compose, one language with the data layer |
+
+React Native would have meant re-implementing the audio engine in native modules anyway, plus a
+JS bridge between the queue/AutoMix math and the players. Kotlin keeps provider, resolver, queue,
+and UI in one language, and gives real `MotionDurationScale`, RenderEffect/glass, and Media3.
+
+## Motion and glass
+
+Ported from [Mochy-Music](https://github.com/realidkroo/Mochy-Music) (GPL-3.0); Wavy is
+AGPL-3.0, which is compatible, and the port keeps the same numbers rather than approximating
+them. Everything reads animation state inside `graphicsLayer`, layout, or draw lambdas, so a
+drag never recomposes the player.
+
+| Mechanism | Where | Detail |
+| --- | --- | --- |
+| Global animation switchboard | `ui/motion/AppMotion.kt` | `MotionDurationScale` handed to the window's recomposer; follows `ANIMATOR_DURATION_SCALE` |
+| Player sheet | `ui/player/PlayerSheet.kt` | `spring(dampingRatio = 0.96f, stiffness = 80f)`; a release faster than 300 dp/s goes the way the finger went, otherwise 36 dp commits |
+| Cover morph | same | one `Layout` interpolating rect and corner radius between the mini thumbnail (44 dp, r 13) and the big cover (r 28), drawn over both pages |
+| Backdrop | same | the same art at full size, `blur(80.dp)`, under a three-stop vertical gradient |
+| Pages | same | `HorizontalPager`: controls ↔ queue, dots follow the settled page, queue selection returns to the controls |
+| Mini bar | same | press tilt up to 6° toward the finger, 0.97 scale, pull down 48 dp to dismiss |
+| Nav pill | `ui/component/WavyNavBar.kt` | one shape; lead edge `spring(0.82, 700)`, trail `spring(0.82, 320)` |
+| Press bounce | `Modifier.pressBounce` | `spring(1f, 1600)` down, `spring(0.38, 520)` back with overshoot |
+| Page change | `WavyApp` | `fadeIn(tween(300)) togetherWith fadeOut(tween(200))` |
+| Card entrances | `EnterFromBelow` | 60 ms stagger, `fadeIn(320)` + `slideInVertically(spring(0.9, 360))` |
+| Glass | `ui/glass/GlassKit.kt` | `GraphicsLayer.record { ... }` + `drawLayer` sampling what is behind it, blurred with `Modifier.blur` and a tint on top |
+
+## Layout
+
+```
+mobile/
+  app/src/main/java/dev/wavy/mobile/
+    MainActivity.kt            edge-to-edge + motion recomposer
+    data/Innertube.kt          InnerTube search client
+    data/Streams.kt            NewPipeExtractor resolution + LRU cache
+    playback/PlaybackService.kt    MediaSessionService + ExoPlayer
+    playback/PlaybackController.kt session client, polled into Compose state
+    ui/WavyApp.kt              tab shell, queue ownership, auto-advance
+    ui/HomeScreen.kt           shelves from live searches
+    ui/SearchScreen.kt         debounced search, results
+    ui/LibraryScreen.kt        account placeholder
+    ui/player/PlayerSheet.kt   morphing sheet, controls page, queue page
+    ui/glass/GlassKit.kt       recorded-layer glass
+    ui/Icons.kt                hand-built ImageVectors (no icon dependency)
+    ui/WaveMark.kt             canvas wordmark
+    ui/component/WavyNavBar.kt
+    ui/motion/AppMotion.kt
+    ui/theme/Theme.kt          colors, Space Grotesk, type scale
+```
+
+## Build
+
+Requirements: JDK 17+, Android SDK with `platforms;android-37.1` and `build-tools;37.0.0`.
+This machine has no working JDK 17, so point `JAVA_HOME` at Android Studio's JBR (25):
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+cd mobile
+.\gradlew.bat :app:assembleDebug
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
+```
+
+- AGP 9.5.3 with built-in Kotlin (no `kotlin-android` plugin), Kotlin 2.4.21 / compose-compiler
+  2.4.21, Compose BOM 2026.11.01, Gradle 9.7.1, JVM target 17, minSdk 26, compileSdk 37.1
+  (`compileSdkMinor = 1`), targetSdk 36.
+- NewPipeExtractor comes from JitPack (`settings.gradle.kts`), Media3 1.11.1 from Google.
+- `local.properties` carries `sdk.dir` and is gitignored.
+
+## Roadmap
+
+1. **Account bridge**: `WebView` login, cookie + visitor data into the InnerTube and player
+   calls, then likes, playlists and history in Library.
+2. **PO token**: `bgutils-js` in the same WebView, so gated tracks resolve.
+3. **Lyrics**: timed lyrics with the line-blur treatment, morphing out of the cover card.
+4. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.
+5. **Downloads**: offline cache of resolved streams for the last N tracks.
+
+## Attribution
+
+- Player physics and the morphing-sheet approach: [Mochy-Music](https://github.com/realidkroo/Mochy-Music), GPL-3.0.
+- Stream resolution: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL-3.0.
+- Playback: AndroidX Media3 (Apache-2.0). Design tokens, copy and the wordmark come from the
+  desktop app in this repository.
