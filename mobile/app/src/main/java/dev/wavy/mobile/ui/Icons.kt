@@ -226,6 +226,28 @@ object WavyIcons {
         }
     }.build()
 
+    val Heart: ImageVector = ImageVector.Builder(
+        name = "heart",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = SolidColor(Color.White),
+            stroke = null,
+        ) {
+            moveTo(12f, 20.2f)
+            curveTo(9.2f, 18.1f, 3.2f, 13.9f, 3.2f, 9.4f)
+            curveTo(3.2f, 6.5f, 5.4f, 4.4f, 8.1f, 4.4f)
+            curveTo(9.7f, 4.4f, 11.1f, 5.2f, 12f, 6.5f)
+            curveTo(12.9f, 5.2f, 14.3f, 4.4f, 15.9f, 4.4f)
+            curveTo(18.6f, 4.4f, 20.8f, 6.5f, 20.8f, 9.4f)
+            curveTo(20.8f, 13.9f, 14.8f, 18.1f, 12f, 20.2f)
+            close()
+        }
+    }.build()
+
     val Close: ImageVector = ImageVector.Builder(
         name = "close",
         defaultWidth = 24.dp,

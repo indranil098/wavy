@@ -25,8 +25,12 @@ the queue, seeks, skips, and carries the queue on by itself when a track ends.
   rows are tappable and the active one is marked.
 - **Mini player.** Glass bar with the same artwork, press tilt, pull up to open, pull down to
   dismiss.
-- **Library.** The account bridge placeholder: signing in needs the WebView cookie hop that has
-  not landed yet.
+- **Notification permission** is requested once on Android 13+, since the media notification is
+  the app's face on the lockscreen.
+- **Library.** Recently played and liked, kept on the phone: a small preferences file, newest
+  first, capped at 50 and 100. The heart on the player writes straight into it, and the screen
+  re-reads the moment anything changes, with no reload timer. Tapping a row plays that list as
+  the queue. Account likes, playlists and history still need the WebView cookie hop.
 
 ### What is honestly not here yet
 
@@ -88,6 +92,7 @@ mobile/
     MainActivity.kt            edge-to-edge + motion recomposer
     data/Innertube.kt          InnerTube search client
     data/Streams.kt            NewPipeExtractor resolution + LRU cache
+    data/History.kt            played and liked, on device, with the revision the Library reads
     playback/PlaybackService.kt    MediaSessionService + ExoPlayer
     playback/PlaybackController.kt session client, polled into Compose state
     ui/WavyApp.kt              tab shell, queue ownership, auto-advance
@@ -125,7 +130,7 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
 ## Roadmap
 
 1. **Account bridge**: `WebView` login, cookie + visitor data into the InnerTube and player
-   calls, then likes, playlists and history in Library.
+   calls, then account likes, playlists and history next to the local ones.
 2. **PO token**: `bgutils-js` in the same WebView, so gated tracks resolve.
 3. **Lyrics**: timed lyrics with the line-blur treatment, morphing out of the cover card.
 4. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.

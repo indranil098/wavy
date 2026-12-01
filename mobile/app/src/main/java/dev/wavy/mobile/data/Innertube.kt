@@ -18,9 +18,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * The smallest honest slice of the desktop provider layer: an unauthenticated
- * WEB_REMIX request. No PO token, no cookies, no deciphering — search only.
- * Stream resolution needs the attestation bridge and lands in phase 2.
+ * The smallest honest slice of the desktop provider layer: an unauthenticated WEB_REMIX
+ * request. No PO token and no cookies yet, so this is the catalogue only — stream URLs come
+ * from NewPipeExtractor in [Streams].
  */
 object Innertube {
     private const val CLIENT_NAME = "WEB_REMIX"

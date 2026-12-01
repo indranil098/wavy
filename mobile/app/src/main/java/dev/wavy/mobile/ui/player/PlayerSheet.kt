@@ -120,6 +120,7 @@ fun PlayerSheet(
     loading: Boolean,
     positionMs: Long,
     durationMs: Long,
+    error: String?,
     queue: List<Innertube.Hit>,
     cursor: Int,
     source: String,
@@ -130,7 +131,9 @@ fun PlayerSheet(
     onSeek: (Long) -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    liked: Boolean,
     onSelect: (Int) -> Unit,
+    onToggleLike: () -> Unit,
     onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -282,6 +285,8 @@ fun PlayerSheet(
                     if (page == 0) {
                         ControlsPage(
                             track = track,
+                            error = error,
+                            liked = liked,
                             isPlaying = isPlaying,
                             loading = loading,
                             positionMs = positionMs,
@@ -294,6 +299,7 @@ fun PlayerSheet(
                             onSeek = onSeek,
                             onNext = onNext,
                             onPrevious = onPrevious,
+                            onToggleLike = onToggleLike,
                         )
                     } else {
                         QueuePage(
@@ -466,6 +472,8 @@ fun PlayerSheet(
 @Composable
 private fun ControlsPage(
     track: Innertube.Hit,
+    error: String?,
+    liked: Boolean,
     isPlaying: Boolean,
     loading: Boolean,
     positionMs: Long,
@@ -478,6 +486,7 @@ private fun ControlsPage(
     onSeek: (Long) -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onToggleLike: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(topInset))
@@ -496,7 +505,11 @@ private fun ControlsPage(
             }
         }
         Spacer(Modifier.weight(1f))
-        Column(Modifier.padding(horizontal = 24.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
                 style = WavyType.section.copy(fontSize = 26.sp, lineHeight = 30.sp),
@@ -511,6 +524,18 @@ private fun ControlsPage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = error,
+                    style = WavyType.caption,
+                    color = WavyColors.danger,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            }
+            LikeButton(liked, onToggleLike)
         }
         Spacer(Modifier.height(22.dp))
         SeekBar(
@@ -685,6 +710,26 @@ private fun PlayButton(isPlaying: Boolean, loading: Boolean, onClick: () -> Unit
             contentDescription = if (isPlaying) "Pause" else "Play",
             tint = WavyColors.bg,
             modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+@Composable
+private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .pressBounce(interaction, pressedScale = 0.86f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = WavyIcons.Heart,
+            contentDescription = if (liked) "Remove from liked" else "Add to liked",
+            tint = if (liked) WavyColors.text else WavyColors.textFaint.copy(alpha = 0.45f),
+            modifier = Modifier.size(21.dp),
         )
     }
 }

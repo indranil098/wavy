@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.wavy.mobile.data.History
+import dev.wavy.mobile.data.Likes
 import dev.wavy.mobile.data.Innertube
 import dev.wavy.mobile.data.Streams
 import dev.wavy.mobile.playback.PlaybackController
@@ -72,7 +74,12 @@ fun WavyApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf("Home") }
+    var liked by remember { mutableStateOf(false) }
     val glass = remember { GlassState() }
+
+    LaunchedEffect(current?.videoId) {
+        liked = current?.let { Likes.isLiked(it.videoId) } ?: false
+    }
 
     LaunchedEffect(Unit) {
         playback.connect()
@@ -86,6 +93,7 @@ fun WavyApp() {
         val hit = queue.getOrNull(position) ?: return
         cursor = position
         current = hit
+        History.record(hit)
         error = null
         loadingId = hit.videoId
         scope.launch {
@@ -141,7 +149,13 @@ fun WavyApp() {
                             playAt(results.indexOf(hit).coerceAtLeast(0))
                         },
                     )
-                    Tab.Library -> LibraryScreen()
+                    Tab.Library -> LibraryScreen(
+                        onPlay = { hits, position ->
+                            origin = "Library"
+                            queue = hits
+                            playAt(position)
+                        },
+                    )
                 }
             }
         }
@@ -195,9 +209,12 @@ fun WavyApp() {
             track = current,
             expanded = playerExpanded,
             isPlaying = playback.isPlaying,
-            loading = loadingId != null,
+            // a track that is still buffering reads as loading too, so the button never lies
+            loading = loadingId != null || (current != null && playback.durationMs == 0L),
             positionMs = playback.positionMs,
             durationMs = playback.durationMs,
+            error = error,
+            liked = liked,
             queue = queue,
             cursor = cursor,
             source = origin,
@@ -209,6 +226,7 @@ fun WavyApp() {
             onNext = { playAt(cursor + 1) },
             onPrevious = { playAt(cursor - 1) },
             onSelect = { playAt(it) },
+            onToggleLike = { current?.let { liked = Likes.toggle(it) } },
             onExpandedChange = { playerExpanded = it },
             onDismiss = {
                 playback.stop()
