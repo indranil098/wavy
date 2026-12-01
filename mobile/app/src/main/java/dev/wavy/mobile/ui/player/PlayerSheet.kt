@@ -2,8 +2,14 @@ package dev.wavy.mobile.ui.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,8 +114,8 @@ private val FullCorner = 28.dp
 /**
  * The player as a bottom sheet, the way Mochy builds it: one cover, laid out between its
  * collapsed rect (the mini player's thumbnail) and its expanded rect (the big cover), so it
- * grows out of the bar instead of crossfading. Two pages ride inside it: the controls, and the
- * queue the track came from. Progress is read in the layout/draw phases, so dragging the sheet
+ * grows out of the bar instead of crossfading. Three pages ride inside it: the controls, the
+ * queue the track came from, and the lyrics. Progress is read in the layout/draw phases, so dragging the sheet
  * never recomposes the player.
  */
 @Composable
@@ -132,8 +138,11 @@ fun PlayerSheet(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     liked: Boolean,
+    downloaded: Boolean,
+    downloading: Boolean,
     onSelect: (Int) -> Unit,
     onToggleLike: () -> Unit,
+    onDownload: () -> Unit,
     onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -286,6 +295,8 @@ fun PlayerSheet(
                             track = track,
                             error = error,
                             liked = liked,
+                            downloaded = downloaded,
+                            downloading = downloading,
                             isPlaying = isPlaying,
                             loading = loading,
                             positionMs = positionMs,
@@ -298,6 +309,7 @@ fun PlayerSheet(
                             onNext = onNext,
                             onPrevious = onPrevious,
                             onToggleLike = onToggleLike,
+                            onDownload = onDownload,
                         )
                         1 -> QueuePage(
                             queue = queue,
@@ -503,17 +515,20 @@ private fun ControlsPage(
     hasNext: Boolean,
     hasPrevious: Boolean,
     topInset: androidx.compose.ui.unit.Dp,
+    downloaded: Boolean,
+    downloading: Boolean,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleLike: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(topInset))
         Spacer(Modifier.weight(1f))
         Row(
-            Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -542,7 +557,10 @@ private fun ControlsPage(
                 )
             }
             }
-            LikeButton(liked, onToggleLike)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DownloadButton(downloaded, downloading, onDownload)
+                LikeButton(liked, onToggleLike)
+            }
         }
         Spacer(Modifier.height(22.dp))
         SeekBar(
@@ -590,7 +608,11 @@ private fun QueuePage(
         ) {
             Text("QUEUE", style = WavyType.overline.copy(letterSpacing = 2.sp))
             Spacer(Modifier.weight(1f))
-            Text("${queue.size} tracks", style = WavyType.caption, color = WavyColors.textFaint)
+            Text(
+                if (queue.size == 1) "1 track" else "${queue.size} tracks",
+                style = WavyType.caption,
+                color = WavyColors.textFaint,
+            )
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -717,6 +739,52 @@ private fun PlayButton(isPlaying: Boolean, loading: Boolean, onClick: () -> Unit
             contentDescription = if (isPlaying) "Pause" else "Play",
             tint = WavyColors.bg,
             modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+/** Keep, or let go: the tray fills while the file arrives and stays filled once it is here. */
+@Composable
+private fun DownloadButton(downloaded: Boolean, downloading: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    // while the file arrives the tray breathes, so a slow download never looks like a dead button.
+    // The value is read in the layer block, never in composition: a pulsing icon must not re-run the
+    // page's content each frame.
+    val glow = if (downloading) {
+        val pulse = rememberInfiniteTransition(label = "keep")
+        pulse.animateFloat(
+            initialValue = 0.2f,
+            targetValue = 0.62f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+            label = "keepGlow",
+        )
+    } else {
+        null
+    }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .pressBounce(interaction, pressedScale = 0.86f)
+            .clickable(
+                enabled = !downloading,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (downloaded) WavyIcons.Downloaded else WavyIcons.Download,
+            contentDescription = when {
+                downloading -> "Keeping this track"
+                downloaded -> "Remove the offline copy"
+                else -> "Keep this track offline"
+            },
+            tint = if (downloaded) WavyColors.text else WavyColors.textFaint.copy(alpha = 0.45f),
+            modifier = Modifier
+                .size(21.dp)
+                .graphicsLayer { if (glow != null) alpha = glow.value },
         )
     }
 }

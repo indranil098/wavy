@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.wavy.mobile.data.Downloads
 import dev.wavy.mobile.data.History
 import dev.wavy.mobile.data.Innertube
 import dev.wavy.mobile.data.LibraryRevision
@@ -49,6 +50,7 @@ fun LibraryScreen(onPlay: (List<Innertube.Hit>, Int) -> Unit) {
     val version = LibraryRevision.value
     val played = remember(version) { History.recent() }
     val liked = remember(version) { Likes.all() }
+    val kept = remember(version) { Downloads.all() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -56,14 +58,14 @@ fun LibraryScreen(onPlay: (List<Innertube.Hit>, Int) -> Unit) {
             Text("Library", style = WavyType.display.copy(fontSize = 34.sp, lineHeight = 38.sp))
             Spacer(Modifier.height(6.dp))
             Text(
-                "What this phone has played and liked, and where your account will land.",
+                "What this phone has played, liked and kept, and where your account will land.",
                 style = WavyType.caption,
                 color = WavyColors.textDim,
             )
             Spacer(Modifier.height(22.dp))
         }
 
-        if (played.isEmpty() && liked.isEmpty()) {
+        if (played.isEmpty() && liked.isEmpty() && kept.isEmpty()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 EmptyCard()
             }
@@ -78,6 +80,27 @@ fun LibraryScreen(onPlay: (List<Innertube.Hit>, Int) -> Unit) {
                 bottom = 28.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 130.dp,
             ),
         ) {
+            if (kept.isNotEmpty()) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Downloaded", style = WavyType.section.copy(fontSize = 19.sp))
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            sizeLabel(Downloads.bytes()),
+                            style = WavyType.caption,
+                            color = WavyColors.textFaint,
+                        )
+                    }
+                }
+                itemsIndexed(kept, key = { _, hit -> "kept-" + hit.videoId }) { index, hit ->
+                    HistoryRow(hit) { onPlay(kept, index) }
+                }
+                item { Spacer(Modifier.height(14.dp)) }
+            }
+
             if (liked.isNotEmpty()) {
                 item { SectionRow("Liked", liked.size) }
                 itemsIndexed(liked, key = { _, hit -> "liked-" + hit.videoId }) { index, hit ->
@@ -107,6 +130,13 @@ fun LibraryScreen(onPlay: (List<Innertube.Hit>, Int) -> Unit) {
 
         Spacer(Modifier.height(120.dp))
     }
+}
+
+/** One place for the three size units a phone library ever needs. */
+private fun sizeLabel(bytes: Long): String = when {
+    bytes >= 1_073_741_824L -> "%.1f GB".format(bytes / 1_073_741_824.0)
+    bytes >= 1_048_576L -> "%.0f MB".format(bytes / 1_048_576.0)
+    else -> "%.0f KB".format(bytes / 1024.0)
 }
 
 @Composable

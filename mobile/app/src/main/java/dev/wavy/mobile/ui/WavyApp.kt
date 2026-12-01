@@ -1,5 +1,6 @@
 package dev.wavy.mobile.ui
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.wavy.mobile.data.Downloads
 import dev.wavy.mobile.data.History
 import dev.wavy.mobile.data.Likes
 import dev.wavy.mobile.data.Innertube
@@ -75,10 +77,13 @@ fun WavyApp() {
     var playerExpanded by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf("Home") }
     var liked by remember { mutableStateOf(false) }
+    var downloaded by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
     val glass = remember { GlassState() }
 
     LaunchedEffect(current?.videoId) {
         liked = current?.let { Likes.isLiked(it.videoId) } ?: false
+        downloaded = current?.let { Downloads.has(it.videoId) } ?: false
     }
 
     LaunchedEffect(Unit) {
@@ -95,6 +100,12 @@ fun WavyApp() {
         current = hit
         History.record(hit)
         error = null
+        // a kept track opens from the phone's own storage: no resolution, no network
+        val kept = Downloads.fileFor(hit.videoId)
+        if (kept != null) {
+            playback.play(Uri.fromFile(kept).toString(), hit, coverArt(hit.videoId))
+            return
+        }
         loadingId = hit.videoId
         scope.launch {
             try {
@@ -215,6 +226,8 @@ fun WavyApp() {
             durationMs = playback.durationMs,
             error = error,
             liked = liked,
+            downloaded = downloaded,
+            downloading = downloading,
             queue = queue,
             cursor = cursor,
             source = origin,
@@ -227,6 +240,24 @@ fun WavyApp() {
             onPrevious = { playAt(cursor - 1) },
             onSelect = { playAt(it) },
             onToggleLike = { current?.let { liked = Likes.toggle(it) } },
+            onDownload = {
+                val hit = current
+                if (hit != null && !downloading) {
+                    if (downloaded) {
+                        Downloads.remove(hit.videoId)
+                        downloaded = false
+                    } else {
+                        scope.launch {
+                            downloading = true
+                            val stream = runCatching { Streams.resolveCached(hit.videoId) }.getOrNull()
+                            val kept = stream != null && Downloads.save(hit, stream.url)
+                            downloading = false
+                            downloaded = kept
+                            if (!kept) error = "Could not keep that one offline."
+                        }
+                    }
+                }
+            },
             onExpandedChange = { playerExpanded = it },
             onDismiss = {
                 playback.stop()

@@ -226,6 +226,58 @@ object WavyIcons {
         }
     }.build()
 
+    /** An arrow into a tray: keep this track on the phone. */
+    val Download: ImageVector = ImageVector.Builder(
+        name = "download",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 3.6f)
+            lineTo(12f, 15f)
+            moveTo(7.8f, 10.9f)
+            lineTo(12f, 15f)
+            lineTo(16.2f, 10.9f)
+            moveTo(4.6f, 17.8f)
+            lineTo(4.6f, 20.4f)
+            lineTo(19.4f, 20.4f)
+            lineTo(19.4f, 17.8f)
+        }
+    }.build()
+
+    /** The same tray, with the mark that says it is already here. */
+    val Downloaded: ImageVector = ImageVector.Builder(
+        name = "downloaded",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(4.6f, 17.8f)
+            lineTo(4.6f, 20.4f)
+            lineTo(19.4f, 20.4f)
+            lineTo(19.4f, 17.8f)
+            moveTo(7.4f, 10.4f)
+            lineTo(11f, 14f)
+            lineTo(17f, 5.6f)
+        }
+    }.build()
+
     val Heart: ImageVector = ImageVector.Builder(
         name = "heart",
         defaultWidth = 24.dp,

@@ -59,6 +59,7 @@ class PlaybackController(context: Context) {
 
     fun play(stream: String, hit: Innertube.Hit, art: String?) {
         val c = controller ?: return
+        android.util.Log.i("WavyPlayback", "opening ${if (stream.startsWith("file:")) "local" else "remote"} ${hit.videoId}")
         val metadata = MediaMetadata.Builder()
             .setTitle(hit.title)
             .setArtist(hit.subtitle)

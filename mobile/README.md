@@ -6,8 +6,9 @@ spring.
 
 Verified on a vivo V2251 (Android 15, arm64-v8a, 1260×2800, density 2.7): installs, launches,
 searches live, resolves and plays audio through ExoPlayer, keeps playing in the background and
-on the lockscreen, morphs the mini player into the full player, pages between the controls and
-the queue, seeks, skips, and carries the queue on by itself when a track ends.
+on the lockscreen, morphs the mini player into the full player, pages between the controls, the
+queue and the lyrics, seeks, skips, carries the queue on by itself when a track ends, keeps
+tracks on the phone and plays them with the radio off (verified in airplane mode).
 
 ## What runs today
 
@@ -30,6 +31,11 @@ the queue, seeks, skips, and carries the queue on by itself when a track ends.
   rather than pretending to follow the music.
 - **Mini player.** Glass bar with the same artwork, press tilt, pull up to open, pull down to
   dismiss.
+- **Downloads.** The tray button on the player writes the resolved stream into
+  `files/kept`, one file per track, and records it in `wavy_downloads`. A kept track then opens
+  from disk: `Log` shows `opening local <id>`, resolution is skipped, and the session reaches
+  `PLAYING(3)` with airplane mode on. The Library lists them with their total size; tapping the
+  tray again deletes the file. Half-finished downloads are swept on the next launch.
 - **Notification permission** is requested once on Android 13+, since the media notification is
   the app's face on the lockscreen.
 - **Library.** Recently played and liked, kept on the phone: a small preferences file, newest
@@ -41,7 +47,9 @@ the queue, seeks, skips, and carries the queue on by itself when a track ends.
 
 Playback is anonymous. There is no PO token and no cookie bridge, so account-only features
 (likes, playlists, history), AutoMix, and gapless playback are not shipped, and a video whose
-player response needs a token can fail to resolve. Lyrics are not ported either.
+player response needs a token can fail to resolve. Lyrics are the ones YouTube Music serves,
+which for most tracks means text without timing. Downloads are audio only and one track at a
+time: there is no `download the whole playlist` and no queue of pending work yet.
 
 ## Playback pipeline
 
@@ -84,6 +92,7 @@ drag never recomposes the player.
 | Pages | same | `HorizontalPager`: controls ↔ queue ↔ lyrics, dots live on the sheet so they hold still while swiping, queue selection returns to the controls |
 | Lyric lines | `ui/player/LyricsPage.kt` | each line rises 14 dp and fades over 320 ms as it is scrolled into view, staggered across the batch |
 | Mini bar | same | press tilt up to 6° toward the finger, 0.97 scale, pull down 48 dp to dismiss |
+| Download tray | same | breathes between 20 % and 62 % opacity while the file arrives, settles to solid once it is on disk |
 | Nav pill | `ui/component/WavyNavBar.kt` | one shape; lead edge `spring(0.82, 700)`, trail `spring(0.82, 320)` |
 | Press bounce | `Modifier.pressBounce` | `spring(1f, 1600)` down, `spring(0.38, 520)` back with overshoot |
 | Page change | `WavyApp` | `fadeIn(tween(300)) togetherWith fadeOut(tween(200))` |
@@ -100,12 +109,13 @@ mobile/
     data/Streams.kt            NewPipeExtractor resolution + LRU cache
     data/History.kt            played and liked, on device, with the revision the Library reads
     data/Lyrics.kt             next → lyrics tab → browse, parsed and cached
+    data/Downloads.kt          kept streams: index in prefs, files under files/kept
     playback/PlaybackService.kt    MediaSessionService + ExoPlayer
     playback/PlaybackController.kt session client, polled into Compose state
     ui/WavyApp.kt              tab shell, queue ownership, auto-advance
     ui/HomeScreen.kt           shelves from live searches
     ui/SearchScreen.kt         debounced search, results
-    ui/LibraryScreen.kt        account placeholder
+    ui/LibraryScreen.kt        downloaded, liked, recently played
     ui/player/PlayerSheet.kt   morphing sheet, controls page, queue page
     ui/player/LyricsPage.kt    the words, third page
     ui/glass/GlassKit.kt       recorded-layer glass
@@ -140,9 +150,10 @@ adb shell am start -n dev.wavy.mobile.debug/dev.wavy.mobile.MainActivity
 1. **Account bridge**: `WebView` login, cookie + visitor data into the InnerTube and player
    calls, then account likes, playlists and history next to the local ones.
 2. **PO token**: `bgutils-js` in the same WebView, so gated tracks resolve.
-3. **Downloads**: keep a resolved stream on disk and play it with the radio off.
-4. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.
-5. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
+3. **AutoMix**: the desktop grid/plan/servo math, two ExoPlayer decks, crossfade on one clock.
+4. **Timed lyrics**, if a source for them ever lands: the page already has the shape for it.
+5. **Download a shelf**: the same keep path over a whole queue, one at a time, with progress in
+   the Library rather than a breathing tray.
 
 ## Attribution
 
