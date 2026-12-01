@@ -73,7 +73,7 @@ drag never recomposes the player.
 | Mechanism | Where | Detail |
 | --- | --- | --- |
 | Global animation switchboard | `ui/motion/AppMotion.kt` | `MotionDurationScale` handed to the window's recomposer; follows `ANIMATOR_DURATION_SCALE` |
-| Player sheet | `ui/player/PlayerSheet.kt` | `spring(dampingRatio = 0.96f, stiffness = 80f)`; a release faster than 300 dp/s goes the way the finger went, otherwise 36 dp commits |
+| Player sheet | `ui/player/PlayerSheet.kt` | `spring(dampingRatio = 0.96f, stiffness = 80f)`; a release faster than 300 dp/s goes the way the finger went, otherwise 36 dp commits. The root box holds the pull, so dragging the artwork (or any non-scrolling area) collapses the sheet while the queue still scrolls under the same finger |
 | Cover morph | same | one `Layout` interpolating rect and corner radius between the mini thumbnail (44 dp, r 13) and the big cover (r 28), drawn over both pages |
 | Backdrop | same | the same art at full size, `blur(80.dp)`, under a three-stop vertical gradient |
 | Pages | same | `HorizontalPager`: controls ↔ queue, dots follow the settled page, queue selection returns to the controls |

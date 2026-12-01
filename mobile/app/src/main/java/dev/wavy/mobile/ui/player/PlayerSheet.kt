@@ -160,8 +160,45 @@ fun PlayerSheet(
 
     BackHandler(enabled = expanded) { close() }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
+    // the root owns the pull, so a drag that starts anywhere undraggable (artwork, empty space)
+    // collapses the sheet; scrolling children consume their own drags first
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(expanded) {
+                if (!expanded) return@pointerInput
+                val tracker = VelocityTracker()
+                val speed = ReleaseSpeed.toPx()
+                val commit = CommitTravel.toPx()
+                var dragged = false
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        tracker.resetTracking()
+                        dragged = false
+                    },
+                    onDragEnd = {
+                        if (!dragged) return@detectVerticalDragGestures
+                        val velocity = tracker.calculateVelocity().y
+                        val pulled = (1f - progress.value) * size.height
+                        val closes = when {
+                            velocity > speed -> true
+                            velocity < -speed -> false
+                            pulled > commit -> true
+                            else -> false
+                        }
+                        if (closes) close() else open()
+                    },
+                    onDragCancel = {},
+                    onVerticalDrag = { change, dy ->
+                        dragged = true
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        scope.launch {
+                            progress.snapTo((progress.value - dy / size.height).coerceIn(0f, 1f))
+                        }
+                    },
+                )
+            },
+    ) {        val density = LocalDensity.current
         val heightPx = with(density) { maxHeight.toPx() }
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -203,44 +240,6 @@ fun PlayerSheet(
                         1f to WavyColors.bg,
                     ),
                 ),
-            )
-        }
-
-        // pulling the open player down: sits under the controls, so taps still land on them
-        if (expanded) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        var dragged = false
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                dragged = false
-                            },
-                            onDragEnd = {
-                                if (!dragged) return@detectVerticalDragGestures
-                                val velocity = tracker.calculateVelocity().y
-                                val pulled = (1f - progress.value) * heightPx
-                                val closes = when {
-                                    velocity > releaseSpeedPx -> true
-                                    velocity < -releaseSpeedPx -> false
-                                    pulled > commitPx -> true
-                                    else -> false
-                                }
-                                if (closes) close() else open()
-                            },
-                            onDragCancel = {},
-                            onVerticalDrag = { change, dy ->
-                                dragged = true
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                scope.launch {
-                                    progress.snapTo((progress.value - dy / heightPx).coerceIn(0f, 1f))
-                                }
-                            },
-                        )
-                    },
             )
         }
 
