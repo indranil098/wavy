@@ -41,8 +41,29 @@ export function mainLog(tag: string, message: string): void {
   }
 }
 
+/**
+ * undici hides every transport failure behind a bare `TypeError: fetch failed`
+ * and puts the reason in `cause` (`UND_ERR_HEADERS_OVERFLOW`, ENOTFOUND, …).
+ * Logging the message alone turned a precise fault into a vague one.
+ */
+function causeChain(err: unknown): string {
+  const chain: string[] = [];
+  let cur: unknown = (err as { cause?: unknown } | null)?.cause;
+  for (let depth = 0; depth < 5 && cur != null; depth++) {
+    if (cur instanceof Error) {
+      const code = (cur as { code?: unknown }).code;
+      chain.push(`${cur.name}: ${cur.message}${code ? ` (${String(code)})` : ''}`);
+      cur = (cur as { cause?: unknown }).cause;
+    } else {
+      chain.push(String(cur));
+      break;
+    }
+  }
+  return chain.length ? `\n  caused by: ${chain.join('\n  caused by: ')}` : '';
+}
+
 /** Errors keep their stack — a message alone has cost hours before. */
 export function logError(tag: string, err: unknown): void {
   const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
-  mainLog(tag, text);
+  mainLog(tag, `${text}${causeChain(err)}`);
 }

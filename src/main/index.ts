@@ -12,7 +12,12 @@ import { initAuth } from './providers/auth';
 import { flushLibrary } from './library';
 import { shutdownAnalysis } from './analysis/analyzer';
 import { getMime, setMime, invalidateMime } from './mimeCache';
+import { installFetchLimits } from './net';
 import type { QualityInfo } from '../shared/types';
+
+// Before anything reaches YouTube: Node's fetch caps response headers at
+// 16 KiB, which YouTube Music now exceeds — see ./net.ts.
+installFetchLimits();
 
 const STREAM_TTL = 5 * 60 * 60 * 1000;
 /** No upstream byte this long means the URL is dead, not slow. */

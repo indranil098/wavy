@@ -31,6 +31,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "signalsmith-stretch": "^1.3.2",
+    "undici": "7.30.2",
     "youtubei.js": "^18.3.0",
     "zustand": "^5.1.0"
   },
