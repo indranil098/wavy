@@ -12,6 +12,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-92%20passing-2EA043?style=flat-square)](#development)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-D22128?style=flat-square)](./LICENSE)
+[![Website](https://img.shields.io/badge/website-wavy.indradev.workers.dev-75E6DC?style=flat-square&logo=googlechrome&logoColor=black)](https://wavy.indradev.workers.dev)
 
 </div>
 
