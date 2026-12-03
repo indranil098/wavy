@@ -8,7 +8,7 @@ import { memo } from 'react';
  * band covers the slice from its inner boundary to the edge and is feathered
  * with a mask gradient, so neighbouring bands blend instead of seaming.
  * Because a backdrop-filter composites everything painted beneath it, the
- * bands compound near the edge (effective blur ≈ √Σbᵢ² ≈ 18px) while staying
+ * bands compound near the edge (effective blur ≈ √Σbᵢ² ≈ 28px) while staying
  * near-invisible toward the content — the same read as the old ten-band
  * version, in half the layers. Every band is static: nothing repaints while
  * the list scrolls except the compositor's own blur pass.
@@ -17,7 +17,7 @@ import { memo } from 'react';
  * scrim — see the `.pblur` rules in app.css.
  */
 
-const BANDS = [0.5, 1, 2, 4, 8, 16];
+const BANDS = [0.75, 1.5, 3, 6, 12, 24];
 
 function ProgressiveBlurInner({
   edge,

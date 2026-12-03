@@ -2,17 +2,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 /**
  * A shelf's scrolling row with hover arrows that page by one viewport.
- * Edge-aware via a ResizeObserver + scroll measure. The vertical wheel
- * scrolls the row (native non-passive handler).
+ * Edge-aware via a ResizeObserver + scroll measure.
+ *
+ * The vertical wheel is deliberately left to the page: an earlier version
+ * translated it into scrollLeft and called preventDefault(), which turned every
+ * shelf into a dead zone — the page stopped scrolling whenever the cursor was
+ * over a row, and stayed stuck at the row's end. Horizontal paging is the
+ * trackpad's own deltaX, Shift+wheel (Chromium's axis swap), or the arrows.
  */
 export function ShelfScroller({
   rowClassName,
-  wheelMode = 'horizontal',
   children
 }: {
   rowClassName?: string;
-  /** 'native' leaves a tall row to the page wheel; Shift+wheel still pages it. */
-  wheelMode?: 'horizontal' | 'native';
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -42,23 +44,6 @@ export function ShelfScroller({
     if (!el) return;
     el.scrollBy({ left: direction * el.clientWidth, behavior: 'smooth' });
   };
-
-  const onWheel = useCallback((e: WheelEvent) => {
-    const el = viewport.current;
-    if (!el) return;
-    if (el.scrollWidth <= el.clientWidth) return;
-    if (wheelMode === 'native' && !e.shiftKey) return;
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    el.scrollLeft += e.deltaY;
-    e.preventDefault();
-  }, [wheelMode]);
-
-  useEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [onWheel]);
 
   return (
     <div className="shelf-scroller">

@@ -357,6 +357,42 @@ export function registerIpc() {
     return out;
   });
 
+  /**
+   * Backfill track metadata for rows that were stored incomplete — a saved
+   * recent or a restored queue entry whose artist was dropped at ingest time
+   * shows no byline until something re-supplies it. Same cache discipline as
+   * durations: four at a time, kept for the session.
+   */
+  const metaCache = new Map<string, { title?: string; author?: string; album?: string; duration?: number }>();
+  const metaJobs = new Map<string, Promise<{ title?: string; author?: string; album?: string; duration?: number } | null>>();
+  ipcMain.handle('wavy:track-meta', async (_e, videoIds: string[]) => {
+    const ids = [...new Set((Array.isArray(videoIds) ? videoIds : []).map((id) => String(id ?? '')).filter(Boolean))].slice(0, 24);
+    const out: Record<string, { title?: string; author?: string; album?: string; duration?: number }> = {};
+    const one = (videoId: string) => {
+      const hit = metaCache.get(videoId);
+      if (hit) return Promise.resolve(hit);
+      const pending = metaJobs.get(videoId);
+      if (pending) return pending;
+      const job = lookupVideoMetadata(videoId)
+        .then((meta) => {
+          if (meta) metaCache.set(videoId, meta);
+          return meta;
+        })
+        .catch(() => null)
+        .finally(() => metaJobs.delete(videoId));
+      metaJobs.set(videoId, job);
+      return job;
+    };
+    for (let at = 0; at < ids.length; at += 4) {
+      const batch = ids.slice(at, at + 4);
+      const found = await Promise.all(batch.map(async (id) => [id, await one(id)] as const));
+      for (const [id, meta] of found) {
+        if (meta) out[id] = meta;
+      }
+    }
+    return out;
+  });
+
   ipcMain.handle('wavy:providers', () =>
     LYRICS_SOURCES.map((s) => ({ id: s.id, name: s.name, wordLevel: s.wordLevel, note: s.note }))
   );

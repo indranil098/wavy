@@ -109,7 +109,7 @@ function CollectionRow({ track, index }: { track: Track; index: number }) {
       <div className="track-meta">
         <span className={`track-title ${isCurrent ? 'accent' : ''}`}>{track.title}</span>
         <span className="track-sub">
-          {track.authorId ? (
+          {track.authorId && track.author ? (
             <button
               type="button"
               className="row-link"
@@ -126,9 +126,9 @@ function CollectionRow({ track, index }: { track: Track; index: number }) {
             >
               {track.author}
             </button>
-          ) : (
+          ) : track.author ? (
             <span>{track.author}</span>
-          )}
+          ) : null}
           {albumLinkable && (
             <>
               <span className="row-dot">·</span>

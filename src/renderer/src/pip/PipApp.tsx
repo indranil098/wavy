@@ -374,10 +374,10 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
                   {track.title}
                 </div>
                 <div className='pip-artist' title={track.author + (track.album ? ' · ' + track.album : '')}>
-                  <span>{track.author}</span>
+                  {track.author ? <span>{track.author}</span> : null}
                   {track.album && (
                     <>
-                      <span className='pip-sep'>·</span>
+                      {track.author && <span className='pip-sep'>·</span>}
                       <span className='pip-album'>{track.album}</span>
                     </>
                   )}

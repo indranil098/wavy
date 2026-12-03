@@ -65,7 +65,9 @@ export function feedTrack(item: FeedItem): Track {
   return {
     videoId: item.id,
     title: item.title,
-    author: item.author ?? '',
+    // a card whose author could not be split out of the composite subtitle
+    // still knows the artist in `subtitle` — dropping it left the byline blank
+    author: item.author ?? item.subtitle,
     authorId: item.artistId,
     duration: item.duration,
     thumb: item.thumb,

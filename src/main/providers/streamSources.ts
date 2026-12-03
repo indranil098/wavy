@@ -441,35 +441,79 @@ function qualityRank(hit: MonoHit): number {
  * Byte probe for hosts that do not report the master's depth. HEAD gives the
  * real file size, which over a known duration is an honest average bit-rate.
  * A 405/501 only means HEAD is unimplemented — not that the file is missing.
+ *
+ * The container is sniffed from the opening bytes, not inferred from the
+ * bitrate: an AAC file can average over 600 kbps and a quiet FLAC can sit
+ * under it, so a size guess alone used to tag lossy masters "FLAC · lossless".
  */
 async function probeQuality(
   url: string,
   durationSec: number
-): Promise<{ quality: QualityInfo; dead: boolean }> {
+): Promise<{
+  quality: QualityInfo;
+  dead: boolean;
+  container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null;
+}> {
   let bitrateBps: number | undefined;
   let dead = false;
+  let magic: Uint8Array | null = null;
+
+  // The opening bytes are the only trustworthy statement of the format.
   try {
-    const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(6000) });
+    const head = await fetch(url, {
+      headers: { Range: 'bytes=0-15' },
+      signal: AbortSignal.timeout(6000)
+    });
     noteHostResult(url, head.status);
-    if (!head.ok && head.status !== 405 && head.status !== 501) dead = true;
-    const length = Number(head.headers.get('content-length') ?? 0);
-    if (head.ok && durationSec > 0 && length > 0) bitrateBps = (length * 8) / durationSec;
+    if (!head.ok && head.status !== 405 && head.status !== 501 && head.status !== 416) dead = true;
+    if (head.ok) {
+      magic = new Uint8Array(await head.arrayBuffer());
+      // A ranged answer states the whole file only in Content-Range; without it
+      // the length is just this slice and would read as a nonsense bitrate.
+      const range = head.headers.get('content-range') ?? '';
+      const total = Number(range.split('/')[1] ?? 0);
+      if (durationSec > 0 && total > 0) bitrateBps = (total * 8) / durationSec;
+    }
   } catch (err) {
     // the search answered but the file host did not — remember it, but still
-    // hand the stream over: a HEAD failure says nothing about the ranged GET
+    // hand the stream over: a sniff failure says nothing about the ranged GET
     noteHostFailure(url, isHang(err));
   }
+
+  const container = containerFromMagic(magic);
   // FLAC of 16/44.1 never averages below ~600 kbps
-  const lossless = (bitrateBps ?? 0) >= 600_000;
+  const sizeHintsLossless = (bitrateBps ?? 0) >= 600_000;
+  const lossless =
+    container === 'flac' || container === 'wav'
+      ? true
+      : // Ogg here is Vorbis/Opus — this app never serves Ogg FLAC, so it is lossy
+        container !== null
+        ? false
+        : sizeHintsLossless;
+
   return {
     dead,
+    container,
     quality: {
-      codec: lossless ? 'FLAC' : 'AAC',
+      codec: lossless ? 'FLAC' : container === 'mp3' ? 'MP3' : container === 'ogg' ? 'OPUS' : 'AAC',
       sampleRate: (bitrateBps ?? 0) > HIRES_PCM_BITRATE ? 96000 : 44100,
       bitrate: bitrateBps ? Math.round(bitrateBps / 1000) : lossless ? 1000 : 320,
       kind: lossless ? 'lossless' : 'high'
     }
   };
+}
+
+/** Container from magic bytes — the same signatures the stream proxy sniffs. */
+export function containerFromMagic(b: Uint8Array | null): 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null {
+  if (!b || b.length < 12) return null;
+  if (b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return 'flac';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) return 'wav';
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return 'ogg';
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return 'aac';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'opus';
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return 'mp3';
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return 'mp3';
+  return null;
 }
 
 /**
@@ -577,6 +621,13 @@ async function monochromeResolve(
       const probe = await probeQuality(url, best.hit.duration ?? track.duration ?? 0);
       if (probe.dead) continue;
       quality = probe.quality;
+    } else if (quality.kind === 'lossless') {
+      // A lossless claim is the one worth paying a byte read for: the served
+      // file is what plays, and a host that mislabels its copy must not put
+      // "FLAC · lossless" over a lossy stream. A probe that cannot answer
+      // leaves the claim standing — it is not evidence the stream is dead.
+      const probe = await probeQuality(url, best.hit.duration ?? track.duration ?? 0);
+      quality = reconcile(quality, probe.container) ?? quality;
     }
 
     const resolved: ResolvedStream = {
@@ -786,7 +837,10 @@ function addonQuality(reply: Record<string, unknown>): QualityInfo | null {
   const rate = typeof reply.sampleRate === 'number' ? reply.sampleRate : undefined;
   const depth = typeof reply.bitDepth === 'number' ? reply.bitDepth : undefined;
   const bitrate = addonBitrate(reply.bitrate);
-  if (/flac|alac|wav|pcm/.test(codec) || (depth ?? 0) >= 16) {
+  // A reported bit depth does NOT make a stream lossless — lossy providers ship
+  // a 16/24-bit field with their AAC/Opus tiers too. Only the codec name or an
+  // explicit lossless format can say that.
+  if (/flac|alac|wav|pcm/.test(codec)) {
     const sr = rate ?? 44100;
     return {
       codec: /alac/.test(codec) ? 'ALAC' : 'FLAC',
@@ -795,17 +849,16 @@ function addonQuality(reply: Record<string, unknown>): QualityInfo | null {
       kind: 'lossless'
     };
   }
-  if (/aac|mp4|m4a/.test(codec)) {
-    return { codec: 'AAC', sampleRate: rate ?? 44100, bitrate: bitrate ?? 320, kind: 'high' };
-  }
-  if (/opus|vorbis|ogg|mp3/.test(codec)) {
+  if (/aac|mp4|m4a|opus|vorbis|ogg|mp3/.test(codec)) {
+    const opus = /opus|vorbis|ogg/.test(codec);
     return {
-      codec: /opus/.test(codec) ? 'OPUS' : 'MP3',
-      sampleRate: rate ?? 44100,
-      bitrate: bitrate ?? 320,
+      codec: opus ? 'OPUS' : /mp3/.test(codec) ? 'MP3' : 'AAC',
+      sampleRate: rate ?? (opus ? 48000 : 44100),
+      bitrate: bitrate ?? (opus ? 160 : 320),
       kind: 'high'
     };
   }
+  // codec unstated: the byte probe is the only honest answer
   return null;
 }
 
@@ -829,6 +882,41 @@ function isObjectAudio(reply: Record<string, unknown>): boolean {
 const UNPLAYABLE_BODY = /^(text\/|application\/(json|xml|dash\+xml|xhtml\+xml))/i;
 
 /**
+ * Reconcile a source's quality claim with what the opening bytes actually are.
+ *
+ * The bytes win. A reply is only a hint: providers routinely report
+ * `codec: "flac"` (or a 24-bit depth) while serving an AAC/Opus file, which is
+ * exactly how the chip ended up saying "FLAC · lossless" over a lossy stream.
+ * When the container is unreadable the claim stands as the best evidence there is.
+ */
+function reconcile(
+  claimed: QualityInfo | null,
+  container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null
+): QualityInfo | null {
+  if (!claimed) return null;
+  if (!container) return claimed;
+  const losslessBytes = container === 'flac' || container === 'wav';
+  if (losslessBytes) {
+    // claimed lossy but the file is FLAC — the file is the better truth
+    if (claimed.kind === 'lossless') return claimed;
+    return {
+      codec: container === 'wav' ? 'WAV' : 'FLAC',
+      sampleRate: claimed.sampleRate || 44100,
+      bitrate: claimed.bitrate || flacBitrate(16, claimed.sampleRate || 44100),
+      kind: 'lossless'
+    };
+  }
+  // lossy container: never let a lossless claim survive
+  if (claimed.kind !== 'lossless') return claimed;
+  return {
+    codec: container === 'opus' || container === 'ogg' ? 'OPUS' : container === 'mp3' ? 'MP3' : 'AAC',
+    sampleRate: claimed.sampleRate || (container === 'opus' || container === 'ogg' ? 48000 : 44100),
+    bitrate: claimed.bitrate || (container === 'opus' || container === 'ogg' ? 160 : 320),
+    kind: 'high'
+  };
+}
+
+/**
  * Ask the URL for a couple of kilobytes before handing it to the player.
  *
  * Add-ons answer with URLs minted seconds earlier, and those still expire, get
@@ -836,21 +924,33 @@ const UNPLAYABLE_BODY = /^(text\/|application\/(json|xml|dash\+xml|xhtml\+xml))/
  * player as silence. A ranged read is cheap enough to spend on every candidate,
  * and it is what makes two add-ons real fallbacks for each other: the one that
  * answers with something playable wins, not the first to reply.
+ *
+ * The opening bytes also state the real container, which is what stops an
+ * add-on's optimistic `codec: "flac"` from tagging a lossy file lossless.
  */
-async function addonStreamAlive(url: string): Promise<boolean> {
+async function addonStreamProbe(
+  url: string
+): Promise<{ alive: boolean; container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null }> {
   try {
     const res = await fetch(url, {
       headers: { Range: 'bytes=0-2047', Accept: 'audio/*,*/*' },
       signal: AbortSignal.timeout(5000)
     });
-    await res.body?.cancel().catch(() => undefined);
     // 405/501/416 say the server dislikes the ranged read, not that the file is gone.
-    if (res.status === 405 || res.status === 501 || res.status === 416) return true;
-    if (!res.ok) return false;
+    if (res.status === 405 || res.status === 501 || res.status === 416) {
+      await res.body?.cancel().catch(() => undefined);
+      return { alive: true, container: null };
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { alive: false, container: null };
+    }
     const type = (res.headers.get('content-type') ?? '').trim();
-    return !UNPLAYABLE_BODY.test(type);
+    const magic = new Uint8Array(await res.arrayBuffer());
+    if (UNPLAYABLE_BODY.test(type)) return { alive: false, container: null };
+    return { alive: true, container: containerFromMagic(magic) };
   } catch {
-    return false;
+    return { alive: false, container: null };
   }
 }
 
@@ -911,17 +1011,20 @@ export async function addonResolve(
         console.log(`[wavy] addon ${addon.name || hostOf(base)} sent object audio, which this build cannot decode`);
         continue;
       }
-           // A URL the player cannot open must not be cached as this track's stream:
+      // A URL the player cannot open must not be cached as this track's stream:
       // let the next add-on, and then the next source, take it.
-      if (!(await addonStreamAlive(url))) {
+      const probe = await addonStreamProbe(url);
+      if (!probe.alive) {
         console.log(`[wavy] addon ${addon.name || hostOf(base)} answered with an unplayable url`);
         continue;
       }
- const quality =
-        (reply && addonQuality(reply)) ??
-        (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;
+      const claimed = reply ? addonQuality(reply) : null;
+      const quality = reconcile(claimed, probe.container)
+        ?? (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;
       console.log(
-        `[wavy] addon ${addon.name || hostOf(base)} conf=${confidence.toFixed(2)} → ${quality.codec} ${quality.bitrate}k`
+        `[wavy] addon ${addon.name || hostOf(base)} conf=${confidence.toFixed(2)} → ${quality.codec} ${quality.bitrate}k${
+          claimed && claimed.kind !== quality.kind ? ` (add-on claimed ${claimed.codec})` : ''
+        }`
       );
       return { url, quality, source: 'addon', confidence, durationDelta };
     }

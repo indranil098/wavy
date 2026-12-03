@@ -19,7 +19,22 @@ function cdnAudio(url: string): Response {
  headers: { 'content-type': 'application/dash+xml' }
  });
  }
- return new Response('fLaC', { status: 206, headers: { 'content-type': 'audio/flac' } });
+ // enough bytes for a magic sniff: fLaC + a STREAMINFO header
+ return new Response(flacHead(), { status: 206, headers: { 'content-type': 'audio/flac' } });
+}
+
+/** The opening 16 bytes of a FLAC file. */
+function flacHead(): Uint8Array {
+ return new Uint8Array([
+   0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x12, 0x00, 0x12, 0x00, 0x00, 0x00, 0x10, 0x00
+ ]);
+}
+
+/** The opening 16 bytes of an MP4/M4A (AAC) file. */
+function aacHead(): Uint8Array {
+ return new Uint8Array([
+   0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00
+ ]);
 }
 
 const REGISTRY = {
@@ -510,8 +525,84 @@ describe('two add-ons covering for each other', () => {
  );
  })
  );
- const mod = await import('../src/main/providers/streamSources');
- const r = await mod.addonResolve(TRACK, [A]);
- expect(r).toBeNull();
- });
+  const mod = await import('../src/main/providers/streamSources');
+  const r = await mod.addonResolve(TRACK, [A]);
+  expect(r).toBeNull();
+  });
+});
+
+describe('the served bytes decide the tag', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('sniffs each container from its magic bytes', async () => {
+    const mod = await import('../src/main/providers/streamSources');
+    expect(mod.containerFromMagic(flacHead())).toBe('flac');
+    expect(mod.containerFromMagic(aacHead())).toBe('aac');
+    expect(mod.containerFromMagic(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('opus');
+    expect(mod.containerFromMagic(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('mp3');
+    expect(mod.containerFromMagic(null)).toBeNull();
+  });
+
+  it('refuses to call a lossy file a lossless master', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url.includes('/search')) {
+          return new Response(
+            JSON.stringify({ tracks: [{ id: 'x1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.includes('cdn.test/x.m4a')) {
+          // the add-on claimed a 24-bit FLAC, but the file starts as MP4/AAC
+          return new Response(aacHead(), { status: 206, headers: { 'content-type': 'audio/mp4' } });
+        }
+        // the /stream reply: a lossless claim the bytes contradict
+        return new Response(
+          JSON.stringify({ url: 'https://cdn.test/x.m4a', codec: 'flac', sampleRate: 44100, bitDepth: 24 }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      })
+    );
+    const mod = await import('../src/main/providers/streamSources');
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [{ enabled: true, base: 'https://addon.test', name: 'Liar', kind: 'addon' } as never]
+    );
+    expect(r?.quality.kind).toBe('high');
+    expect(r?.quality.codec).toBe('AAC');
+  });
+
+  it('promotes a FLAC file even when the add-on called it lossy', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url.includes('/search')) {
+          return new Response(
+            JSON.stringify({ tracks: [{ id: 'x1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.includes('cdn.test/x.flac')) {
+          return new Response(flacHead(), { status: 206, headers: { 'content-type': 'audio/flac' } });
+        }
+        return new Response(
+          JSON.stringify({ url: 'https://cdn.test/x.flac', codec: 'aac', sampleRate: 44100 }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      })
+    );
+    const mod = await import('../src/main/providers/streamSources');
+    const r = await mod.addonResolve(
+      { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 },
+      [{ enabled: true, base: 'https://addon.test', name: 'Timid', kind: 'addon' } as never]
+    );
+    expect(r?.quality.kind).toBe('lossless');
+    expect(r?.quality.codec).toBe('FLAC');
+  });
 });

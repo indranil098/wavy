@@ -156,7 +156,7 @@ button { font-family: inherit; color: inherit; background: none; border-width: m
 .shelf-anchor { width: 1px; height: 1px; position: absolute; }
 .feed-row { position: relative; }
 .shelf-scroller { position: relative; }
-.shelf-viewport { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x; }
+.shelf-viewport { display: flex; gap: 16px; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; overscroll-behavior-x: contain; }
 .shelf-viewport > .feed-card { scroll-snap-align: start; }
 .shelf-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; width: 34px; height: 56px; display: none; place-items: center; font-size: 22px; line-height: 1; color: var(--text); border-radius: var(--radius-s); background: var(--glass-strong); backdrop-filter: blur(var(--blur)) saturate(1.4); border: 1px solid var(--border-soft); opacity: 0; transition: opacity calc(0.18s / var(--speed)) ease, background calc(0.15s / var(--speed)); }
 .shelf-arrow-start { left: -8px; }

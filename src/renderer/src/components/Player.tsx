@@ -807,7 +807,7 @@ export function Player() {
           )}
           <div className="player-mini-meta">
             <span className="player-mini-title">{track.title}</span>
-            <span className="player-mini-author">{track.author}</span>
+            {track.author ? <span className="player-mini-author">{track.author}</span> : null}
           </div>
           <NpButton label="Previous" onClick={prev}>
             <SkipBack size={17} fill="currentColor" />
@@ -977,7 +977,7 @@ export function Player() {
                         <LikeButton liked={liked} onToggle={toggleLike} />
                       </div>
                     </div>
-                    <div className="np-byline">
+                    <div className="np-byline" hidden={!track.author && !track.album}>
                       {track.authorId ? (
                         <button
                           type="button"
@@ -995,12 +995,12 @@ export function Player() {
                         >
                           {track.author}
                         </button>
-                      ) : (
+                      ) : track.author ? (
                         <span>{track.author}</span>
-                      )}
+                      ) : null}
                       {track.album && (
                         <>
-                          <span className="np-dot" aria-hidden="true" />
+                          {track.author && <span className="np-dot" aria-hidden="true" />}
                           {track.albumId ? (
                             <button
                               type="button"

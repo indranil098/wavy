@@ -568,7 +568,7 @@ function rowBrowseIds(raw: RawRow): string[] {
 
 function trackFromRow(
   raw: RawRow,
-  fallback: { album?: string; albumId?: string; art?: string } = {}
+  fallback: { album?: string; albumId?: string; art?: string; artist?: string } = {}
 ): Track | null {
   const videoId = raw.id;
   const title = textOf(raw.title).trim();
@@ -583,7 +583,10 @@ function trackFromRow(
   return {
     videoId,
     title,
-    author: named?.name?.trim() ?? '',
+    // Album rows frequently carry no artists[] at all — the page header is the
+    // only place the artist exists, and dropping it left the player byline blank
+    // while the same song showed its artist everywhere else.
+    author: named?.name?.trim() || fallback.artist?.trim() || '',
     authorId: linked?.channel_id ?? browseIds.find((id) => id.startsWith('UC')),
     duration: raw.duration?.seconds ?? parseClock(raw.duration?.text),
     // an album page's rows all wear the album cover, not their video stills
@@ -655,8 +658,9 @@ async function albumPage(client: Innertube, albumId: string): Promise<{
     url?: string;
   };
   const header = headerFrom(album.header);
+  const headerArtist = header.artists.map((a) => a.name).filter(Boolean).join(', ');
   const tracks = (album.contents ?? [])
-    .map((row) => trackFromRow(row, { album: header.title, albumId, art: header.thumb }))
+    .map((row) => trackFromRow(row, { album: header.title, albumId, art: header.thumb, artist: headerArtist }))
     .filter((t): t is Track => !!t);
   return { header, tracks, sections: sectionsFrom(album.sections) };
 }
@@ -1407,8 +1411,11 @@ export async function getCollectionPage(id: string): Promise<CollectionPage> {
     }
     const seen = new Set<string>();
     const tracks: Track[] = [];
+    // on an artist page the header names the artist, so rows that omit artists[]
+    // still get their byline from the page they were listed on
+    const pageArtist = header.title || header.artists.map((a) => a.name).join(', ');
     for (const row of rows) {
-      const track = trackFromRow(row);
+      const track = trackFromRow(row, { artist: pageArtist });
       if (!track || seen.has(track.videoId)) continue;
       seen.add(track.videoId);
       tracks.push(track);

@@ -391,6 +391,45 @@ function ensureUpcoming(current?: Track): void {
 }
 
 /**
+ * Rows that were stored before their artist was known (station tails, restored
+ * sessions, older feeds) keep an empty `author` and render a blank byline.
+ * Ask the provider once per batch and merge what it knows — author first, then
+ * album — so a fix lands in the queue, Recent, and the persisted library alike.
+ */
+const authorBackfillTried = new Set<string>();
+
+function backfillAuthors(): void {
+  const s = useStore.getState();
+  const missing = [...s.queue, ...s.recents]
+    .filter((t) => t?.videoId && !t.author && !authorBackfillTried.has(t.videoId))
+    .map((t) => t.videoId);
+  if (!missing.length || !window.wavy.trackMeta) return;
+  const ids = [...new Set(missing)].slice(0, 24);
+  for (const id of ids) authorBackfillTried.add(id);
+
+  void window.wavy
+    .trackMeta(ids)
+    .then((found) => {
+      if (!found) return;
+      const merge = (t: Track): Track => {
+        const meta = found[t.videoId];
+        if (!meta) return t;
+        const author = t.author || meta.author || '';
+        const album = t.album ?? meta.album;
+        if (author === t.author && album === t.album) return t;
+        return { ...t, author, album };
+      };
+      const at = useStore.getState();
+      const queue = at.queue.map(merge);
+      const recents = at.recents.map(merge);
+      if (queue.every((t, i) => t === at.queue[i]) && recents.every((t, i) => t === at.recents[i])) return;
+      useStore.setState({ queue, recents });
+      persistLibrary({ recents, session: queue.length ? { queue, index: at.index } : null });
+    })
+    .catch(() => {});
+}
+
+/**
  * The decoded stream is the last word on a track's length. Some station rows
  * arrive without one, and that empty value used to ride into Recent and make
  * the duration column look broken. Fill the queue + history once metadata is
@@ -502,6 +541,8 @@ async function load(track: Track) {
     error: undefined
   });
   ensureUpcoming(track);
+  // a row that arrived without an artist repairs itself on load, not only at boot
+  if (!track.author) backfillAuthors();
 
   // Lyrics belong to the track, not to the fact that it is audible: a restored
   // session sits paused at 0:00, and the card used to sit on "Looking for lyrics…"
@@ -1471,6 +1512,9 @@ void (async () => {
     // restore the motion speed multiplier to the CSS layer too
     document.documentElement.style.setProperty('--speed', String(useStore.getState().motionSpeed));
     if (localStorage.getItem('wavy-likes')) localStorage.removeItem('wavy-likes');
+    // restored rows may predate the artist fix — repair their bylines in the
+    // background so the player and Recent stop showing an empty line
+    backfillAuthors();
   } catch (err) {
     console.error('[wavy] library hydrate failed:', err);
     useStore.setState({ hydrated: true });
