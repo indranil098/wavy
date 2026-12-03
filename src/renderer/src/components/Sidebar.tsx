@@ -1,19 +1,24 @@
 import { motion } from 'framer-motion';
 import { useStore } from '../store';
 import { Icon } from './Icons';
+import { useRoom } from '../room/engine';
+import { formatRoomCode } from '../room/code';
 import logoMark from '../assets/logo.png';
 
 const items = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'search', label: 'Search', icon: 'search' },
   { id: 'library', label: 'Library', icon: 'library' },
-  { id: 'settings', label: 'Settings', icon: 'settings' }
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ] as const;
 
 export function Sidebar() {
   const view = useStore((s) => s.view);
   const setView = useStore((s) => s.setView);
   const setShortcutsOpen = useStore((s) => s.setShortcutsOpen);
+  const setRoomOpen = useRoom((s) => s.setOpen);
+  const roomLive = useRoom((s) => s.phase === 'live');
+  const roomCode = useRoom((s) => s.code);
   const appVersion = useStore((s) => s.appVersion);
   const updater = useStore((s) => s.updater);
   const updaterInstall = () => window.wavy.updaterInstall();
@@ -48,10 +53,15 @@ export function Sidebar() {
       </div>
       <div className="sidebar-foot">
         <button
-          className="side-shortcuts"
-          onClick={() => setShortcutsOpen(true)}
-          title="Keyboard shortcuts"
+          className={`side-shortcuts side-room${roomLive ? ' is-live' : ''}`}
+          onClick={() => setRoomOpen(true)}
+          title="Listen together"
         >
+          <Icon name="people" size={15} />
+          <span>Listen together</span>
+          <kbd>{roomLive && roomCode ? formatRoomCode(roomCode) : 'Room'}</kbd>
+        </button>
+        <button className="side-shortcuts" onClick={() => setShortcutsOpen(true)} title="Keyboard shortcuts">
           <Icon name="keyboard" size={15} />
           <span>Shortcuts</span>
           <kbd>?</kbd>
@@ -71,7 +81,11 @@ export function Sidebar() {
           </div>
         )}
         {updater.status === 'ready' && (
-          <button className="side-update-btn" onClick={updaterInstall} title={`Wavy v${updater.next} is downloaded — restart to apply it`}>
+          <button
+            className="side-update-btn"
+            onClick={updaterInstall}
+            title={`Wavy v${updater.next} is downloaded — restart to apply it`}
+          >
             <Icon name="repeat" size={14} />
             <span>Restart to update</span>
           </button>

@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useStore } from '../store';
+import { useRoom } from '../room/engine';
 import { Icon } from './Icons';
 import { OutputSettings } from './OutputSettings';
 import { AccountAvatar } from './Account';
@@ -12,56 +13,57 @@ const SETTINGS_SECTIONS = [
     label: 'Account',
     icon: 'person',
     group: 'General',
-    blurb: 'The YouTube Music account behind your feed, history and mixes.'
+    blurb: 'The YouTube Music account behind your feed, history and mixes.',
   },
   {
     id: 'interface',
     label: 'Interface',
     icon: 'settings',
     group: 'General',
-    blurb: 'How Wavy moves, and how much glass sits over the artwork.'
+    blurb: 'How Wavy moves, and how much glass sits over the artwork.',
   },
   {
     id: 'output',
     label: 'Audio output',
     icon: 'volume',
     group: 'Sound',
-    blurb: 'The endpoint Wavy plays through, and how much of the signal path it owns.'
+    blurb: 'The endpoint Wavy plays through, and how much of the signal path it owns.',
   },
   {
     id: 'playback',
     label: 'Playback',
     icon: 'wave',
     group: 'Sound',
-    blurb: 'Where the stream comes from, and how loud Wavy starts.'
+    blurb: 'Where the stream comes from, and how loud Wavy starts.',
   },
   {
     id: 'transitions',
     label: 'Transitions',
     icon: 'repeat',
     group: 'Sound',
-    blurb: 'What happens between two tracks, and how long the handoff takes.'
+    blurb: 'What happens between two tracks, and how long the handoff takes.',
   },
   {
     id: 'lyrics',
     label: 'Lyrics',
     icon: 'lyrics',
     group: 'Sound',
-    blurb: 'Which lyric source Wavy reaches for first.'
+    blurb: 'Which lyric source Wavy reaches for first.',
   },
   {
     id: 'about',
     label: 'About',
     icon: 'disc',
     group: 'System',
-    blurb: 'Version, licence and where your listening data stays.'
-  }
+    blurb: 'Version, licence and where your listening data stays.',
+  },
 ] as const;
 
 type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 const SETTINGS_GROUPS = ['General', 'Sound', 'System'] as const;
 
 export function Settings() {
+  const roomLive = useRoom((s) => s.phase === 'live');
   const providers = useStore((s) => s.providers);
   const provider = useStore((s) => s.lyricsProvider);
   const setProvider = useStore((s) => s.setLyricsProvider);
@@ -303,8 +305,8 @@ export function Settings() {
                   <div className="settings-label">
                     <span>Blur effects</span>
                     <small>
-                      Frosted glass, artwork blur-up and the soft focus on shelves. Turn this off for
-                      the smoothest scrolling on high-refresh displays.
+                      Frosted glass, artwork blur-up and the soft focus on shelves. Turn this off for the smoothest
+                      scrolling on high-refresh displays.
                     </small>
                   </div>
                   <button
@@ -324,8 +326,8 @@ export function Settings() {
                   <div className="settings-label">
                     <span>Keep picture-in-picture pinned</span>
                     <small>
-                      The small player stays above every other window while it is open. Unpin it
-                      here or from the card to let other apps come forward.
+                      The small player stays above every other window while it is open. Unpin it here or from the card
+                      to let other apps come forward.
                     </small>
                   </div>
                   <button
@@ -341,7 +343,9 @@ export function Settings() {
                     </span>
                   </button>
                 </div>
-                <p className="settings-fineprint">Changes apply the moment you make them. Nothing here needs a restart.</p>
+                <p className="settings-fineprint">
+                  Changes apply the moment you make them. Nothing here needs a restart.
+                </p>
               </>
             )}
 
@@ -352,11 +356,9 @@ export function Settings() {
                 <div className="settings-row">
                   <div className="settings-label">
                     <span>Streaming source</span>
-                    <small>
-                      Auto tries lossless FLAC first, then 320 kbps AAC, then YouTube opus.
-                    </small>
+                    <small>Auto tries lossless FLAC first, then 320 kbps AAC, then YouTube opus.</small>
                   </div>
-                  <select value={streamSource} onChange={(e) => setStreamSource(e.target.value)}>
+                  <select disabled={roomLive} value={streamSource} onChange={(e) => setStreamSource(e.target.value)}>
                     <option value="auto">Auto (best available)</option>
                     <option value="monochrome">Lossless · CD &amp; hi-res FLAC</option>
                     <option value="addon">Add-ons · Qobuz &amp; community</option>
@@ -364,14 +366,18 @@ export function Settings() {
                     <option value="youtube">YouTube Music · opus</option>
                   </select>
                 </div>
+
+                {roomLive && (
+                  <p className="settings-fineprint settings-room-note">
+                    A listening room is live. The streaming source and transitions are locked to the shared room stream,
+                    with lossless off for everyone, until you leave.
+                  </p>
+                )}
                 {streamSource !== 'jiosaavn' && streamSource !== 'youtube' && (
                   <div className="settings-row">
                     <div className="settings-label">
                       <span>Your own instance</span>
-                      <small>
-                        Optional. A lossless host you run yourself — tried first, before the
-                        shared pool.
-                      </small>
+                      <small>Optional. A lossless host you run yourself — tried first, before the shared pool.</small>
                     </div>
                     <input
                       type="url"
@@ -386,18 +392,14 @@ export function Settings() {
                   <div className="settings-label">
                     <span>Add-ons</span>
                     <small>
-                      Community sources that answer search and stream directly, like Resonance for
- Qobuz FLAC. Enabled ones are asked in this order, ahead of the shared lossless
- pool, and a source that cannot serve a track is skipped — so they cover for
-                      each other.
+                      Community sources that answer search and stream directly, like Resonance for Qobuz FLAC. Enabled
+                      ones are asked in this order, ahead of the shared lossless pool, and a source that cannot serve a
+                      track is skipped — so they cover for each other.
                     </small>
                   </div>
                   <ul className="settings-addons">
                     {addons.map((addon) => (
-                      <li
-                        key={addon.base}
-                        className={addon.enabled ? 'settings-addon is-on' : 'settings-addon'}
-                      >
+                      <li key={addon.base} className={addon.enabled ? 'settings-addon is-on' : 'settings-addon'}>
                         <div className="settings-addon-main">
                           <button
                             type="button"
@@ -407,10 +409,7 @@ export function Settings() {
                             aria-label={`${addon.enabled ? 'Disable' : 'Enable'} ${addon.name}`}
                             onClick={() => setAddonEnabled(addon.base, !addon.enabled)}
                           >
-                            <span
-                              className={addon.enabled ? 'switch is-on' : 'switch'}
-                              aria-hidden="true"
-                            >
+                            <span className={addon.enabled ? 'switch is-on' : 'switch'} aria-hidden="true">
                               <i />
                             </span>
                           </button>
@@ -456,10 +455,7 @@ export function Settings() {
                                         setAddonSetting(addon.base, field.key, value === 'true' ? 'false' : 'true')
                                       }
                                     >
-                                      <span
-                                        className={value === 'true' ? 'switch is-on' : 'switch'}
-                                        aria-hidden="true"
-                                      >
+                                      <span className={value === 'true' ? 'switch is-on' : 'switch'} aria-hidden="true">
                                         <i />
                                       </span>
                                     </button>
@@ -512,13 +508,13 @@ export function Settings() {
                   )}
                   {atmos?.receiver && (
                     <p>
-                      <b>Dolby Access</b> installed — it can render object audio for other
-                      players, but Wavy's engine still has no decoder.
+                      <b>Dolby Access</b> installed — it can render object audio for other players, but Wavy's engine
+                      still has no decoder.
                     </p>
                   )}
                   <p>
-                    <b>If a source sends Atmos</b> Wavy asks it again for FLAC, so the track still
-                    plays instead of going silent.
+                    <b>If a source sends Atmos</b> Wavy asks it again for FLAC, so the track still plays instead of
+                    going silent.
                   </p>
                 </div>
                 <div className="settings-row">
@@ -549,14 +545,12 @@ export function Settings() {
                           : streamSource === 'addon'
                             ? 'Add-ons are community hosts. Resonance answers with Qobuz Hi-Res FLAC; the shared pool is skipped while one is selected.'
                             : streamSource === 'jiosaavn'
-                            ? 'JioSaavn tops out at 320 kbps AAC, so there is no lossless source.'
-                            : 'YouTube Music streams opus, so there is no lossless source.'}
+                              ? 'JioSaavn tops out at 320 kbps AAC, so there is no lossless source.'
+                              : 'YouTube Music streams opus, so there is no lossless source.'}
                     </small>
                   </div>
                   <span className={quality?.kind === 'lossless' ? 'chip chip-lossless' : 'chip'}>
-                    {quality
-                      ? `${quality.codec} · ${Math.round(quality.sampleRate / 1000)} kHz`
-                      : 'No track'}
+                    {quality ? `${quality.codec} · ${Math.round(quality.sampleRate / 1000)} kHz` : 'No track'}
                   </span>
                 </div>
                 <button type="button" className="settings-link" onClick={() => setSection('output')}>
@@ -572,8 +566,8 @@ export function Settings() {
                   <div className="settings-label">
                     <span>Between tracks</span>
                     <small>
-                      Both are off by default. Crossfade is a plain equal-power fade.
-                      AutoMix beat-matches the outgoing and incoming tracks.
+                      Both are off by default. Crossfade is a plain equal-power fade. AutoMix beat-matches the outgoing
+                      and incoming tracks.
                     </small>
                   </div>
                   <div className="segmented" role="radiogroup" aria-label="Transition between tracks">
@@ -585,8 +579,14 @@ export function Settings() {
                         aria-checked={transitionMode === mode}
                         className={transitionMode === mode ? 'segmented-btn is-on' : 'segmented-btn'}
                         onClick={() => setTransitionMode(mode)}
-                        disabled={directOutput}
-                        title={directOutput ? 'Direct output turns transitions off.' : undefined}
+                        disabled={directOutput || roomLive}
+                        title={
+                          roomLive
+                            ? 'Transitions are off while a listening room is live.'
+                            : directOutput
+                              ? 'Direct output turns transitions off.'
+                              : undefined
+                        }
                       >
                         {mode === 'off' ? 'Off' : mode === 'crossfade' ? 'Crossfade' : 'AutoMix'}
                       </button>
@@ -649,8 +649,8 @@ export function Settings() {
                         {i < providers.length - 1 ? ', ' : ''}
                       </span>
                     ))}
-                    . Thanks to the LRC.red family, LRCLIB, KuGou and the open synced-lyrics community;
-                    YouTube Music supplies its own official lyrics.
+                    . Thanks to the LRC.red family, LRCLIB, KuGou and the open synced-lyrics community; YouTube Music
+                    supplies its own official lyrics.
                   </small>
                 </div>
               </>
@@ -659,7 +659,9 @@ export function Settings() {
             {section === 'about' && (
               <>
                 <div className="settings-about-card">
-                  <span className="settings-about-mark" aria-hidden="true">W</span>
+                  <span className="settings-about-mark" aria-hidden="true">
+                    W
+                  </span>
                   <div className="settings-about-copy">
                     <b>Wavy</b>
                     <small>Desktop music player for YouTube Music</small>
@@ -667,9 +669,8 @@ export function Settings() {
                   <span className="settings-about-version">v{appVersion}</span>
                 </div>
                 <p className="settings-about-copy">
-                  Wavy is an independent YouTube Music client. Streams and metadata come from
-                  YouTube Music; lyrics come from the community sources above. All playback stays
-                  on this device.
+                  Wavy is an independent YouTube Music client. Streams and metadata come from YouTube Music; lyrics come
+                  from the community sources above. All playback stays on this device.
                 </p>
                 <div className="settings-facts">
                   <div className="settings-fact">

@@ -10,7 +10,7 @@
 [![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-92%20passing-2EA043?style=flat-square)](#development)
+[![Tests](https://img.shields.io/badge/tests-244%20passing-2EA043?style=flat-square)](#development)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-D22128?style=flat-square)](./LICENSE)
 [![Website](https://img.shields.io/badge/website-wavy.indradev.workers.dev-75E6DC?style=flat-square&logo=googlechrome&logoColor=black)](https://wavy.indradev.workers.dev)
 
@@ -25,6 +25,7 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 - **Real streaming, not an iframe.** A [youtubei.js](https://github.com/LuanRT/YouTube.js)-based provider resolves full-range audio with a BotGuard PO-token factory running in a hidden Chromium window, with a multi-tier artwork/thumbnail fallback chain and a stream cache.
 - **Google sign-in.** Cookie-managed authentication unlocks your account's playlists, likes and Premium-dependent formats.
 - **A queue you can drive.** Append, reorder, remove and jump; a sheet-over-player queue panel keeps playback continuous while you edit.
+- **Listen together, without a server.** Share a six-character code and up to four desktop listeners follow the same host-authoritative playhead over WebRTC data channels. Audio never crosses the wire, lossless is off while the room is live, and the room needs no Wavy server.
 - **Synced lyrics with karaoke timing.** A provider registry picks the best source automatically, tiered by alignment quality — syllable > word > line.
 - **AutoMix.** A port of [David Finnegan's AutoMix engine](https://github.com/heydavidf/automix) (adapted for the web via [BitChord](https://github.com/kushagrasinghx/BitChord)): beat/bar/phrase grids, phase-locked decks, equal-power blends, bass swaps, and a Signalsmith-stretch loop mix for short outgoing tracks. Crossfade length and transition style are configurable per session.
 - **Design that holds up.** Mochy-derived design tokens, Space Grotesk display type, artwork-sampled palettes with luminosity clamping, and a progressive-blur edge dissolve. Motion runs on one spring vocabulary with an adjustable speed dial; every glass effect can be switched off for high-refresh displays.
@@ -51,6 +52,12 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 - Single always-mounted player with two presentation states (mini and full) — no mount races, no flaky back button
 - Art-derived aurora backdrop, keyboard controls, scrubbable mini bar with live elapsed / remaining
 - A right-hand rail that swaps between lyrics and the queue, with drag-to-reorder on up next
+
+### Listening together
+- Temporary rooms opened from a six-character code: `ABC-DEF`, with ambiguous characters folded on entry
+- Host-authoritative queue and playhead, clock-offset estimates from the fastest third of pings, and <=1.5% drift nudges before a hard seek
+- Four listeners per room; a departing host hands the chair to the next listener
+- Lossless playback and transitions are forced off for everyone while the room is live, then restored on leave
 
 ### Ergonomics
 - Full keyboard shortcuts sheet (`?`), text-field-safe global bindings
@@ -85,7 +92,7 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 | UI | React 19, Zustand 5, Framer Motion 14 |
 | Audio | Web Audio API, AudioWorklets, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/stretch), [essentia.js](https://github.com/MTG/essentia.js) |
 | Streaming | [youtubei.js](https://github.com/LuanRT/YouTube.js), [bgutils-js](https://github.com/LuanRT/BgUtils) PO tokens, multi-source stream resolver |
-| Quality | oxlint, Vitest (92 tests), `tsc --noEmit` |
+| Quality | oxlint, Vitest (244 tests), `tsc --noEmit` |
 
 ## Getting started
 

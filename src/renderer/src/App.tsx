@@ -13,6 +13,8 @@ import { Collection } from './components/Collection';
 import { Player } from './components/Player';
 import { PipBridge } from './components/PipBridge';
 import { ShortcutSheet } from './components/ShortcutSheet';
+import { ListenTogether } from './components/ListenTogether';
+import { useRoom } from './room/engine';
 import { ContextMenuHost } from './components/ContextMenu';
 import { AddToPlaylist } from './components/AddToPlaylist';
 import { getAudioOutput, initAudioOutput, subscribeAudioOutput } from './audio/output';
@@ -38,6 +40,7 @@ export default function App() {
     const enforce = () => {
       if (getAudioOutput().mode !== 'direct') return;
       const s = useStore.getState();
+
       if (s.transitionMode !== 'off') s.setTransitionMode('off');
     };
     enforce();
@@ -58,11 +61,12 @@ export default function App() {
       const t = e.target instanceof Element ? e.target : null;
       const tag = t?.tagName ?? '';
       const typing =
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        (t instanceof HTMLElement && t.isContentEditable);
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t instanceof HTMLElement && t.isContentEditable);
       const s = useStore.getState();
+
+      // the room sheet is front-most while open: no playback shortcut should
+      // reach the deck behind it (the sheet itself owns Escape)
+      if (useRoom.getState().open) return;
 
       // the shortcut sheet is modal: Escape or ? closes it, nothing else leaks
       if (s.shortcutsOpen) {
@@ -165,7 +169,7 @@ export default function App() {
         type: 'spring',
         damping: 20 * motionSpeed,
         stiffness: Math.round(240 * motionSpeed * motionSpeed),
-        mass: 0.9
+        mass: 0.9,
       }}
       reducedMotion="user"
     >
@@ -192,6 +196,7 @@ export default function App() {
           {/* single always-mounted player — two presentation states, no morph races */}
           <Player />
           <PipBridge />
+          <ListenTogether />
           <ShortcutSheet />
           <ContextMenuHost />
           <AddToPlaylist />

@@ -14,12 +14,14 @@ import {
   Repeat,
   Repeat1,
   Shuffle,
+  Users,
   SkipBack,
   SkipForward,
   Square,
-  X
+  X,
 } from 'lucide-react';
 import { audio, useStore } from '../store';
+import { useRoom } from '../room/engine';
 import type { Track } from '../../../shared/types';
 import { trackThumb } from '../../../shared/thumbs';
 import { BurnArt } from './BurnArt';
@@ -154,7 +156,7 @@ function Lyrics() {
         style={{
           transform: `translateY(-${offset}px)`,
           paddingTop: centerPad,
-          paddingBottom: centerPad
+          paddingBottom: centerPad,
         }}
       >
         {lyrics.map((line, i) => {
@@ -168,35 +170,33 @@ function Lyrics() {
                 else lineRefs.current.delete(i);
               }}
               className={`lyrics-line ${i === anchorIdx ? 'active' : ''}`}
-              style={{
-                filter: `blur(${Math.min(dist, 3) * 1.4}px)`,
-                opacity: dist === 0 ? 1 : sung ? 0.55 : Math.max(0.28, 0.5 - dist * 0.04)
-              } as React.CSSProperties}
+              style={
+                {
+                  filter: `blur(${Math.min(dist, 3) * 1.4}px)`,
+                  opacity: dist === 0 ? 1 : sung ? 0.55 : Math.max(0.28, 0.5 - dist * 0.04),
+                } as React.CSSProperties
+              }
               onClick={() => synced && seek(Math.max(0, line.time - 0.15))}
             >
               <span className="lyrics-line-text">
-                {isWord && line.words ? (
-                  line.words.map((w, j) => {
-                    // the opening line reads fully before the song reaches it
-                    const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
-                    const active = i === activeIdx;
-                    return (
-                      <span
-                        key={j}
-                        className="kw"
-                        data-start={w.start}
-                        data-end={w.end}
-                        style={
-                          (past ? { '--p': '100%' } : active ? {} : { '--p': '0%' }) as React.CSSProperties
-                        }
-                      >
-                        {w.text}
-                      </span>
-                    );
-                  })
-                ) : (
-                  line.text
-                )}
+                {isWord && line.words
+                  ? line.words.map((w, j) => {
+                      // the opening line reads fully before the song reaches it
+                      const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
+                      const active = i === activeIdx;
+                      return (
+                        <span
+                          key={j}
+                          className="kw"
+                          data-start={w.start}
+                          data-end={w.end}
+                          style={(past ? { '--p': '100%' } : active ? {} : { '--p': '0%' }) as React.CSSProperties}
+                        >
+                          {w.text}
+                        </span>
+                      );
+                    })
+                  : line.text}
               </span>
             </div>
           );
@@ -313,7 +313,7 @@ const BURST = Array.from({ length: 10 }, (_, i) => {
     x: Math.cos(angle) * radius,
     y: Math.sin(angle) * radius,
     duration: 0.38 + (i % 4) * 0.05,
-    size: i % 3 === 0 ? 3 : 2
+    size: i % 3 === 0 ? 3 : 2,
   };
 });
 
@@ -408,7 +408,7 @@ function NpButton({
   onClick,
   active,
   className = '',
-  children
+  children,
 }: {
   label: string;
   onClick?: () => void;
@@ -462,7 +462,7 @@ function SeekBar({
   loading,
   qualityLabel,
   upgrading,
-  onSeek
+  onSeek,
 }: {
   time: number;
   duration: number;
@@ -536,6 +536,7 @@ function VolumeControl({ volume, onVolume }: { volume: number; onVolume: (v: num
 /* ------------------------------------------------------------------ player */
 
 export function Player() {
+  const roomLive = useRoom((s) => s.phase === 'live');
   const expanded = useStore((s) => s.expanded);
   const track = useStore((s) => s.queue[s.index]);
   const playing = useStore((s) => s.playing);
@@ -644,7 +645,7 @@ export function Player() {
         title: track.title,
         artist: track.author,
         album: track.album ?? '',
-        artwork: art ? [{ src: art, sizes: '544x544' }] : []
+        artwork: art ? [{ src: art, sizes: '544x544' }] : [],
       });
     } catch {
       // older Chromium without MediaMetadata — nothing to do
@@ -655,24 +656,42 @@ export function Player() {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const handlers: [MediaSessionAction, (d: MediaSessionActionDetails) => void][] = [
-      ['play', () => { const s = useStore.getState(); if (!s.playing) s.toggle(); }],
-      ['pause', () => { const s = useStore.getState(); if (s.playing) s.toggle(); }],
+      [
+        'play',
+        () => {
+          const s = useStore.getState();
+          if (!s.playing) s.toggle();
+        },
+      ],
+      [
+        'pause',
+        () => {
+          const s = useStore.getState();
+          if (s.playing) s.toggle();
+        },
+      ],
       ['previoustrack', () => useStore.getState().prev()],
       ['nexttrack', () => useStore.getState().next()],
       [
         'seekto',
         (d) => {
           if (typeof d.seekTime === 'number') useStore.getState().seek(Math.max(0, d.seekTime));
-        }
+        },
       ],
-      ['seekbackward', () => { const s = useStore.getState(); s.seek(Math.max(0, s.time - 10)); }],
+      [
+        'seekbackward',
+        () => {
+          const s = useStore.getState();
+          s.seek(Math.max(0, s.time - 10));
+        },
+      ],
       [
         'seekforward',
         () => {
           const s = useStore.getState();
           s.seek(Math.min(s.duration || s.time + 10, s.time + 10));
-        }
-      ]
+        },
+      ],
     ];
     try {
       for (const [action, handler] of handlers) ms.setActionHandler(action, handler);
@@ -727,7 +746,7 @@ export function Player() {
       navigator.mediaSession.setPositionState({
         duration,
         playbackRate: 1,
-        position: Math.min(Math.max(time, 0), duration)
+        position: Math.min(Math.max(time, 0), duration),
       });
     } catch {
       // some sources report a duration before the stream settles
@@ -756,8 +775,8 @@ export function Player() {
     : !quality
       ? ''
       : quality.kind === 'lossless'
-      ? 'FLAC · lossless'
-      : `${quality.codec} · ${quality.bitrate ? `${quality.bitrate} kbps` : `${(quality.sampleRate / 1000).toFixed(1)} kHz`}`;
+        ? 'FLAC · lossless'
+        : `${quality.codec} · ${quality.bitrate ? `${quality.bitrate} kbps` : `${(quality.sampleRate / 1000).toFixed(1)} kHz`}`;
 
   const lyricsVisible = hasLyrics && lyricsOpen;
   // one rail, two panes: opening the queue takes the lyrics' place and vice
@@ -796,15 +815,13 @@ export function Player() {
         animate={{
           opacity: expanded || pipOpen ? 0 : 1,
           y: expanded ? 14 : pipOpen ? 8 : 0,
-          scale: expanded ? 0.94 : pipOpen ? 0.9 : 1
+          scale: expanded ? 0.94 : pipOpen ? 0.9 : 1,
         }}
         transition={SPRING}
       >
         {!expanded && !pipOpen && <MiniLyrics />}
         <div className="player-mini-top">
-          {!expanded && !pipOpen && (
-            <SmartArt track={track} className="player-mini-art" />
-          )}
+          {!expanded && !pipOpen && <SmartArt track={track} className="player-mini-art" />}
           <div className="player-mini-meta">
             <span className="player-mini-title">{track.title}</span>
             {track.author ? <span className="player-mini-author">{track.author}</span> : null}
@@ -813,11 +830,7 @@ export function Player() {
             <SkipBack size={17} fill="currentColor" />
           </NpButton>
           <NpButton label={playing ? 'Pause' : 'Play'} onClick={toggle}>
-            {playing ? (
-              <Pause size={18} fill="currentColor" />
-            ) : (
-              <Play size={18} fill="currentColor" />
-            )}
+            {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
           </NpButton>
           <NpButton label="Next" onClick={next}>
             <SkipForward size={17} fill="currentColor" />
@@ -833,26 +846,15 @@ export function Player() {
           <NpButton label="Picture in picture" className="player-pip-btn" onClick={enterPip}>
             <PictureInPicture2 size={17} />
           </NpButton>
-          <TrackMenu
-            track={track}
-            label="More options for this song"
-            buttonClassName="np-menu-btn player-more-btn"
-          />
+          <TrackMenu track={track} label="More options for this song" buttonClassName="np-menu-btn player-more-btn" />
         </div>
 
         {/* the bar is the only transport on non-player pages, so it carries the
             real timing readout rather than a decorative fill */}
         <div className="player-mini-bottom">
           <span className="player-mini-time">{fmtTime(time)}</span>
-          <SliderCore
-            time={time}
-            duration={dur}
-            onSeek={seek}
-            className="np-seek-mini"
-          />
-          <span className="player-mini-time is-right">
-            -{fmtTime(Math.max(0, dur - time))}
-          </span>
+          <SliderCore time={time} duration={dur} onSeek={seek} className="np-seek-mini" />
+          <span className="player-mini-time is-right">-{fmtTime(Math.max(0, dur - time))}</span>
         </div>
         <AnimatePresence>
           {miniQueueOpen && (
@@ -973,6 +975,16 @@ export function Player() {
                         {track.title}
                       </h1>
                       <div className="np-head-actions">
+                        <button
+                          type="button"
+                          className={`np-room${roomLive ? ' is-live' : ''}`}
+                          aria-label="Listen together"
+                          title="Listen together"
+                          onClick={() => useRoom.getState().setOpen(true)}
+                        >
+                          <Users size={18} strokeWidth={1.9} />
+                          {roomLive && <span className="np-room-dot" aria-hidden="true" />}
+                        </button>
                         <PipButton onClick={enterPip} />
                         <LikeButton liked={liked} onToggle={toggleLike} />
                       </div>
@@ -989,7 +1001,7 @@ export function Player() {
                               id: track.authorId!,
                               kind: 'artist',
                               title: track.author,
-                              subtitle: 'Artist'
+                              subtitle: 'Artist',
                             });
                           }}
                         >
@@ -1012,7 +1024,7 @@ export function Player() {
                                   id: track.albumId!,
                                   kind: 'album',
                                   title: track.album!,
-                                  subtitle: 'Album'
+                                  subtitle: 'Album',
                                 });
                               }}
                             >
@@ -1037,11 +1049,7 @@ export function Player() {
                 />
 
                 <div className="np-transport flex items-center justify-center gap-1.5">
-                  <NpButton
-                    label={shuffle ? 'Shuffle on' : 'Shuffle off'}
-                    active={shuffle}
-                    onClick={toggleShuffle}
-                  >
+                  <NpButton label={shuffle ? 'Shuffle on' : 'Shuffle off'} active={shuffle} onClick={toggleShuffle}>
                     <Shuffle size={19} />
                   </NpButton>
                   <NpButton label="Previous" className="np-skip" onClick={prev}>
@@ -1077,11 +1085,7 @@ export function Player() {
                   <NpButton label="Next" className="np-skip" onClick={next}>
                     <SkipForward size={25} fill="currentColor" />
                   </NpButton>
-                  <NpButton
-                    label={`Repeat: ${repeat}`}
-                    active={repeat !== 'off'}
-                    onClick={cycleRepeat}
-                  >
+                  <NpButton label={`Repeat: ${repeat}`} active={repeat !== 'off'} onClick={cycleRepeat}>
                     {repeat === 'one' ? <Repeat1 size={19} /> : <Repeat size={19} />}
                   </NpButton>
                 </div>
