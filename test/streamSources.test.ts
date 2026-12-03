@@ -10,6 +10,18 @@ import {
   qualityFromHit
 } from '../src/main/providers/streamSources';
 
+
+/** What a working lossless CDN answers a ranged read with. */
+function cdnAudio(url: string): Response {
+ if (url.endsWith('.mpd')) {
+ return new Response('<?xml version="1.0"?>', {
+ status: 206,
+ headers: { 'content-type': 'application/dash+xml' }
+ });
+ }
+ return new Response('fLaC', { status: 206, headers: { 'content-type': 'audio/flac' } });
+}
+
 const REGISTRY = {
   sources: [{ type: 'hifi-api', base: 'https://live.test/' }],
   candidates: [
@@ -141,6 +153,7 @@ describe('the pool as one source', () => {
     vi.resetModules();
     const fetchMock = vi.fn(async (input: unknown) => {
       const url = String(input);
+ if (url.includes('cdn.test')) return cdnAudio(url);
       for (const key of Object.keys(routes)) {
         if (!url.includes(key)) continue;
         const route = routes[key];
@@ -295,12 +308,13 @@ describe('community add-ons', () => {
     vi.resetModules();
   });
 
-  const ADDON = { id: 'dev.test.addon', name: 'Test', base: 'https://addon.test', enabled: true };
+ const ADDON = { id: 'dev.test.addon', name: 'Test', base: 'https://addon.test', enabled: true };
 
   async function loadWith(routes: Record<string, unknown>) {
     vi.resetModules();
     const fetchMock = vi.fn(async (input: unknown) => {
       const url = String(input);
+ if (url.includes('cdn.test')) return cdnAudio(url);
       for (const key of Object.keys(routes)) {
         if (!url.includes(key)) continue;
         const route = routes[key];
@@ -369,8 +383,9 @@ describe('community add-ons', () => {
     );
     expect(r?.quality.sampleRate).toBe(96000);
     const urls = fetchMock.mock.calls.map(([u]) => String(u));
+ const addonUrls = urls.filter((u) => u.startsWith('https://addon.test'));
     expect(urls.some((u) => u.startsWith('https://off.test'))).toBe(false);
-    expect(urls.every((u) => u.includes('quality=hires_only'))).toBe(true);
+    expect(addonUrls.every((u) => u.includes('quality=hires_only'))).toBe(true);
   });
 
   it('retries without a quality the add-on cannot serve', async () => {
@@ -382,6 +397,7 @@ describe('community add-ons', () => {
       'fetch',
       vi.fn(async (input: unknown) => {
         const url = String(input);
+ if (url.includes('cdn.test')) return cdnAudio(url);
         calls.push(url);
         if (url.includes('/search')) {
           return asJson({ tracks: [{ id: 'qo:1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] });
@@ -424,4 +440,78 @@ describe('community add-ons', () => {
     expect(r).toBeNull();
   });
 
+});
+describe('two add-ons covering for each other', () => {
+ afterEach(() => {
+ vi.unstubAllGlobals();
+ vi.resetModules();
+ });
+
+ const TRACK = { videoId: 'v1', title: 'Kesariya', author: 'Pritam', duration: 257 };
+ const A = { id: 'a', name: 'A', base: 'https://first.test', enabled: true };
+ const B = { id: 'b', name: 'B', base: 'https://second.test', enabled: true };
+
+ it('takes the second add-on when the first hands over a url that will not open', async () => {
+ vi.resetModules();
+ vi.stubGlobal(
+ 'fetch',
+ vi.fn(async (input: unknown) => {
+ const url = String(input);
+ if (url.includes('cdn.test')) return cdnAudio(url);
+ if (url.includes('first.test/search')) {
+ return new Response(
+ JSON.stringify({ tracks: [{ id: 'a1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ }
+ if (url.includes('first.test/stream')) {
+ return new Response(
+ JSON.stringify({ url: 'https://dead.test/a.flac', codec: 'flac', sampleRate: 44100, bitDepth: 16 }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ }
+ if (url.includes('second.test/search')) {
+ return new Response(
+ JSON.stringify({ tracks: [{ id: 'b1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ }
+ if (url.includes('second.test/stream')) {
+ return new Response(
+ JSON.stringify({ url: 'https://cdn.test/b.flac', codec: 'flac', sampleRate: 96000, bitDepth: 24 }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ }
+ return new Response('not found', { status: 404 });
+ })
+ );
+ const mod = await import('../src/main/providers/streamSources');
+ const r = await mod.addonResolve(TRACK, [A, B]);
+ expect(r?.url).toBe('https://cdn.test/b.flac');
+ expect(r?.quality.sampleRate).toBe(96000);
+ });
+
+ it('stops at a DASH manifest instead of handing the player an xml file', async () => {
+ vi.resetModules();
+ vi.stubGlobal(
+ 'fetch',
+ vi.fn(async (input: unknown) => {
+ const url = String(input);
+ if (url.includes('cdn.test')) return cdnAudio(url);
+ if (url.includes('/search')) {
+ return new Response(
+ JSON.stringify({ tracks: [{ id: 'x1', title: 'Kesariya', artist: 'Pritam', duration: 257 }] }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ }
+ return new Response(
+ JSON.stringify({ url: 'https://cdn.test/x.mpd', codec: 'aac', sampleRate: 44100 }),
+ { status: 200, headers: { 'content-type': 'application/json' } }
+ );
+ })
+ );
+ const mod = await import('../src/main/providers/streamSources');
+ const r = await mod.addonResolve(TRACK, [A]);
+ expect(r).toBeNull();
+ });
 });

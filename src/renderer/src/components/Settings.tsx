@@ -387,7 +387,9 @@ export function Settings() {
                     <span>Add-ons</span>
                     <small>
                       Community sources that answer search and stream directly, like Resonance for
-                      Qobuz FLAC. Enabled ones are asked before the shared lossless pool.
+ Qobuz FLAC. Enabled ones are asked in this order, ahead of the shared lossless
+ pool, and a source that cannot serve a track is skipped — so they cover for
+                      each other.
                     </small>
                   </div>
                   <ul className="settings-addons">

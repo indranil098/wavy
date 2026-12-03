@@ -821,6 +821,39 @@ function isObjectAudio(reply: Record<string, unknown>): boolean {
   );
 }
 
+/**
+ * Content a media element cannot play, whatever the add-on claimed: DASH and
+ * HLS manifests, XML/JSON error pages, and plain HTML from a captive portal.
+ * A 200 carrying one of these is a dead stream, not a lossless file.
+ */
+const UNPLAYABLE_BODY = /^(text\/|application\/(json|xml|dash\+xml|xhtml\+xml))/i;
+
+/**
+ * Ask the URL for a couple of kilobytes before handing it to the player.
+ *
+ * Add-ons answer with URLs minted seconds earlier, and those still expire, get
+ * geo-blocked, or come back as a TIDAL DASH manifest. All of that reaches the
+ * player as silence. A ranged read is cheap enough to spend on every candidate,
+ * and it is what makes two add-ons real fallbacks for each other: the one that
+ * answers with something playable wins, not the first to reply.
+ */
+async function addonStreamAlive(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, {
+      headers: { Range: 'bytes=0-2047', Accept: 'audio/*,*/*' },
+      signal: AbortSignal.timeout(5000)
+    });
+    await res.body?.cancel().catch(() => undefined);
+    // 405/501/416 say the server dislikes the ranged read, not that the file is gone.
+    if (res.status === 405 || res.status === 501 || res.status === 416) return true;
+    if (!res.ok) return false;
+    const type = (res.headers.get('content-type') ?? '').trim();
+    return !UNPLAYABLE_BODY.test(type);
+  } catch {
+    return false;
+  }
+}
+
 function replyUrl(reply: Record<string, unknown> | null): string | null {
   const url = reply ? text(reply.url) : '';
   return /^https?:\/\//i.test(url) ? url : null;
@@ -830,7 +863,12 @@ function replyUrl(reply: Record<string, unknown> | null): string | null {
  * Ask the user's add-ons in their order. Each is a search plus a stream call,
  * so a dead one costs two timeouts at most — after which the host breaker keeps
  * it out of the way for ten minutes.
+ *
+ * The order is a preference, not a lock: an add-on that answers with a URL the
+ * player cannot open falls through to the next one, so installed add-ons cover
+ * for each other.
  */
+
 export async function addonResolve(
   track: MatchInput,
   addons: AddonRef[] = DEFAULT_ADDONS
@@ -873,7 +911,13 @@ export async function addonResolve(
         console.log(`[wavy] addon ${addon.name || hostOf(base)} sent object audio, which this build cannot decode`);
         continue;
       }
-      const quality =
+           // A URL the player cannot open must not be cached as this track's stream:
+      // let the next add-on, and then the next source, take it.
+      if (!(await addonStreamAlive(url))) {
+        console.log(`[wavy] addon ${addon.name || hostOf(base)} answered with an unplayable url`);
+        continue;
+      }
+ const quality =
         (reply && addonQuality(reply)) ??
         (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;
       console.log(
