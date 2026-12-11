@@ -51,12 +51,43 @@ jobs:
           # Linux (AppImage) auto-update fine unsigned.
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+  # Wavy Terminal ships as release zips (wavy-terminal-<ver>-win-x64.zip and
+  # -linux-x64.zip, yt-dlp bundled inside). The terminal app's own updater and
+  # the download page point at these assets; install.ps1/install.sh fetch them.
+  terminal:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package Wavy Terminal (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./terminal/package-release.ps1
+
+      - name: Package Wavy Terminal (Linux)
+        if: runner.os == 'Linux'
+        run: bash ./terminal/package-release.sh
+
+      - name: Upload terminal package to the GitHub Release
+        shell: bash
+        run: gh release upload "${{ github.ref_name }}" release-dist/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # electron-updater never sees a draft release, so a channel left in draft is a
   # channel that silently serves nothing. Flip it live only once every platform
   # has uploaded — that keeps the release atomic and removes the manual step
   # someone has to remember after every tag.
   publish:
-    needs: build
+    needs: [build, terminal]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -82,7 +82,9 @@ const FRAGMENT_SHADER = [
 type Burn = {
   gl: WebGLRenderingContext;
   program: WebGLProgram;
+  buffer: WebGLBuffer | null;
   uT: WebGLUniformLocation | null;
+  uSeed: WebGLUniformLocation | null;
   seed: number;
   textures: WebGLTexture[];
 };
@@ -199,23 +201,34 @@ export function BurnArt({
       return;
     }
 
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
+    // Compile/link the program ONCE and cache it on the canvas context --
+    // recompiling shaders every track change cost a visible hitch. Later
+    // burns only swap textures (and resize if the cover box moved).
+    const cached = burnRef.current;
+    const gl = cached?.gl ?? canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
     if (!gl) return;
-    const program = linkProgram(gl);
+    const program = cached?.program ?? (linkProgram(gl) as WebGLProgram | null);
     if (!program) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const size = Math.max(64, Math.round((canvas.clientWidth || 320) * dpr));
-    canvas.width = size;
-    canvas.height = size;
-    gl.viewport(0, 0, size, size);
+    if (canvas.width !== size || canvas.height !== size) {
+      canvas.width = size;
+      canvas.height = size;
+      gl.viewport(0, 0, size, size);
+    }
 
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const aPos = gl.getAttribLocation(program, 'aPos');
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    let buffer = cached?.buffer ?? null;
+    if (!buffer) {
+      buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(program, 'aPos');
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    } else {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    }
 
     const oldTexture = uploadArt(gl, oldImage, 0);
     const newTexture = uploadArt(gl, newImage, 1);
@@ -224,16 +237,13 @@ export function BurnArt({
     gl.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, 'uOld'), 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uNew'), 1);
-    const uT = gl.getUniformLocation(program, 'uT');
+    const uT = cached?.uT ?? gl.getUniformLocation(program, 'uT');
+    const uSeed = cached?.uSeed ?? gl.getUniformLocation(program, 'uSeed');
     const seed = Math.random() * 12;
-    gl.uniform1f(gl.getUniformLocation(program, 'uSeed'), seed);
+    gl.uniform1f(uSeed, seed);
 
-    const previous = burnRef.current;
-    if (previous) {
-      previous.textures.forEach((texture) => gl.deleteTexture(texture));
-      gl.deleteProgram(previous.program);
-    }
-    burnRef.current = { gl, program, uT, seed, textures: [oldTexture, newTexture] };
+    if (cached) cached.textures.forEach((texture) => gl.deleteTexture(texture));
+    burnRef.current = { gl, program, buffer, uT, uSeed, seed, textures: [oldTexture, newTexture] };
 
     canvas.classList.add('is-burning');
     onBurning?.(true);

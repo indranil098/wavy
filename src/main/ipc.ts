@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, net, app } from 'electron';
+import { ipcMain, BrowserWindow, net, app, shell } from 'electron';
 import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
@@ -444,6 +444,11 @@ export function registerIpc() {
     return dataUrl;
   });
 
+  ipcMain.handle('wavy:window:maximized', (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    return win ? win.isMaximized() : false;
+  });
+
   ipcMain.on('wavy:window', (e, action: string) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win) return;
@@ -473,4 +478,15 @@ export function registerIpc() {
   ipcMain.handle('wavy:app:version', () => app.getVersion());
   ipcMain.handle('wavy:updater:check', () => checkForUpdate());
   ipcMain.on('wavy:updater:install', () => installUpdate());
+  // the update popup's "view on GitHub" link lands here: https only, so a
+  // compromised renderer can never ask the shell to open file:// or smb://
+  ipcMain.on('wavy:open-external', (_e, url: unknown) => {
+    if (typeof url !== 'string') return;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(url);
+    } catch {
+      /* not a URL — nothing to open */
+    }
+  });
 }

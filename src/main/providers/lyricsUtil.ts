@@ -131,6 +131,14 @@ export function parseLrc(lrc: string): LyricLine[] {
  * Word-timed sources (KuGou, Binimum TTML) often emit bare tokens without spaces.
  * For Latin-script lyrics, insert timed space-words between tokens so text reads
  * naturally and the karaoke sweep includes the gaps. CJK lyrics are left alone.
+ *
+ * But bare tokens come in two kinds. Word tokens ("I'm", "a", "power",
+ * "load") need a space at every boundary. Syllable tokens ("pow", "er")
+ * are fragments of one word — spacing every boundary shredded words into
+ * "pow er", which is exactly the cut-off look users reported. Syllable
+ * streams are recognised by their short tokens; inside them, only a real
+ * timing gap (a breath between words) or sentence punctuation marks a
+ * boundary, and the bare concatenation rebuilds the words themselves.
  */
 export function ensureWordSpacing(lines: LyricLine[]): LyricLine[] {
   // scripts that don't separate words with spaces
@@ -139,14 +147,21 @@ export function ensureWordSpacing(lines: LyricLine[]): LyricLine[] {
     if (!line.words?.length) return line;
     const joined = line.words.map((w) => w.text).join('');
     if (/\s/.test(joined) || NO_SPACE.test(joined) || !/\p{L}/u.test(joined)) return line;
+    const toks = line.words;
+    const lens = toks.map((w) => w.text.trim().length);
+    const shortShare = lens.filter((n) => n <= 3).length / Math.max(1, lens.length);
+    const syllableStream = shortShare >= 0.6;
     const words: LyricWord[] = [];
-    for (let i = 0; i < line.words.length; i++) {
-      const w = line.words[i];
+    for (let i = 0; i < toks.length; i++) {
+      const w = toks[i];
       words.push(w);
-      const next = line.words[i + 1];
-      if (next && !/\s$/.test(w.text) && !/^\s/.test(next.text)) {
-        words.push({ text: ' ', start: w.end, end: next.start });
-      }
+      const next = toks[i + 1];
+      if (!next || /\s$/.test(w.text) || /^\s/.test(next.text)) continue;
+      if (w.text.endsWith('-')) continue; // hyphenated continuation stays glued
+      const gap = next.start - w.end;
+      const boundary =
+        !syllableStream || gap >= 60 || /[.!?,;:]\s*$/.test(w.text);
+      if (boundary) words.push({ text: ' ', start: w.end, end: next.start });
     }
     return { ...line, text: words.map((w) => w.text).join('').trim(), words };
   });

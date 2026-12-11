@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import type { Track } from '../../../shared/types';
 import { upscaleThumb } from '../../../shared/thumbs';
+import { frontDeck } from '../audio/decks';
 
 /** The house spring: every motion in the player shares these numbers. */
 export const SPRING = { type: 'spring', stiffness: 300, damping: 20 } as const;
@@ -14,18 +15,36 @@ export function fmtTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/** Artwork with a fallback chain — yt3 thumb → i.ytimg variants. */
-export function SmartArt({ track, className }: { track: Track; className: string }) {
-  const srcs = useMemo(
-    () =>
-      [
-        upscaleThumb(track.thumb),
-        `https://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg`,
-        `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
-        `https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`
-      ].filter(Boolean) as string[],
-    [track.videoId, track.thumb]
-  );
+/**
+ * Artwork with a fallback chain — yt3 thumb → i.ytimg variants.
+ * `variant` picks a size appropriate to how the image is actually seen:
+ * blurred backdrop/bloom copies don't need maxres (decode cost nobody can
+ * see under 64px of blur), the mini pill only needs ~2x its 44px box.
+ */
+export function SmartArt({
+  track,
+  className,
+  variant = 'full'
+}: {
+  track: Track;
+  className: string;
+  variant?: 'full' | 'bg' | 'mini';
+}) {
+  const srcs = useMemo(() => {
+    const id = track.videoId;
+    const chain =
+      variant === 'bg'
+        ? [`https://i.ytimg.com/vi/${id}/sddefault.jpg`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, `https://i.ytimg.com/vi/${id}/mqdefault.jpg`]
+        : variant === 'mini'
+          ? [upscaleThumb(track.thumb), `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`]
+          : [
+              upscaleThumb(track.thumb),
+              `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
+              `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+              `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
+            ];
+    return chain.filter(Boolean) as string[];
+  }, [track.videoId, track.thumb, variant]);
   const [idx, setIdx] = useState(0);
   useEffect(() => setIdx(0), [srcs]);
   return (
@@ -35,6 +54,8 @@ export function SmartArt({ track, className }: { track: Track; className: string
       onError={() => setIdx((v) => v + 1)}
       draggable={false}
       alt=""
+      decoding="async"
+      fetchPriority={variant === 'bg' ? 'low' : variant === 'mini' ? 'auto' : 'high'}
     />
   );
 }
@@ -60,7 +81,33 @@ export function SliderCore({
   const [dragging, setDragging] = useState(false);
   const draggingRef = useRef(false);
   const max = Math.max(duration, 0.001);
-  const value = Math.min(Math.max(draft ?? time, 0), max);
+  // The store clock ticks at ~4Hz (`timeupdate`). While playing, read the
+  // front deck's own clock on rAF so the fill glides at display rate — this
+  // component is a leaf, so its 60fps re-render is cheap, unlike the whole
+  // player tree the store tick used to drag along with it.
+  const [smooth, setSmooth] = useState<number | null>(null);
+  useEffect(() => {
+    if (duration <= 0) return;
+    let raf = 0;
+    let stopped = false;
+    const tick = () => {
+      if (stopped) return;
+      const el = frontDeck().el;
+      if (!draggingRef.current && !el.paused && el.duration > 0) {
+        const v = el.currentTime;
+        setSmooth((prev) => (prev !== null && Math.abs(prev - v) < 0.001 ? prev : v));
+      } else if (!draggingRef.current) {
+        setSmooth((prev) => (prev === null ? prev : null));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [duration]);
+  const value = Math.min(Math.max(draft ?? smooth ?? time, 0), max);
 
   return (
     <SliderPrimitive.Root

@@ -284,9 +284,11 @@ describe('the pool as one source', () => {
   });
 
   it('never walks the whole dead pool in one resolve', async () => {
-    const many = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((n) => ({
+    // 12 hosts, cap is 10 concurrent searches — the walk stays bounded even
+    // though the searches themselves now race instead of queueing.
+    const many = Array.from({ length: 12 }, (_, i) => ({
       type: 'hifi-api',
-      base: 'https://' + n + '.test'
+      base: 'https://p' + (i + 1) + '.test'
     }));
     const { mod, fetchMock } = await loadWith({ 'sources.json': { sources: many, candidates: [] } });
     const r = await mod.resolveFromSource('monochrome', {
@@ -299,7 +301,7 @@ describe('the pool as one source', () => {
     const searched = fetchMock.mock.calls
       .map((c) => String(c[0]))
       .filter((u) => u.includes('/search/?s='));
-    expect(searched.length).toBe(4);
+    expect(searched.length).toBe(10);
   });
 
   it('returns null when every host is unreachable', async () => {

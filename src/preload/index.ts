@@ -12,7 +12,7 @@ import {
   PIP_STATE,
   PIP_VISIBILITY
 } from '../shared/pip';
-import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from '../shared/pip';
+import type { PipAction, PipHello, PipOpenOptions, PipSize, PipSnapshot } from '../shared/pip';
 import type { AddonRef } from '../shared/addons';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
@@ -83,6 +83,12 @@ contextBridge.exposeInMainWorld('wavy', {
     ipcRenderer.on('wavy:quality', (_e, info) => cb(info));
   },
   window: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.send('wavy:window', action),
+  windowMaximized: () => ipcRenderer.invoke('wavy:window:maximized') as Promise<boolean>,
+  onWindowState: (cb: (maximized: boolean) => void) => {
+    const handler = (_e: unknown, maximized: boolean) => cb(maximized);
+    ipcRenderer.on('wavy:window-state', handler);
+    return () => ipcRenderer.removeListener('wavy:window-state', handler);
+  },
   /** Windows taskbar thumbnail buttons — the click arrives here, the page acts. */
   onMediaAction: (cb: (action: 'prev' | 'toggle' | 'next') => void) => {
     // returns an unsubscribe: effects re-run under StrictMode, and a stacked
@@ -98,6 +104,7 @@ contextBridge.exposeInMainWorld('wavy', {
   appVersion: () => ipcRenderer.invoke('wavy:app:version'),
   updaterCheck: () => ipcRenderer.invoke('wavy:updater:check') as Promise<unknown>,
   updaterInstall: () => ipcRenderer.send('wavy:updater:install'),
+  openExternal: (url: string) => ipcRenderer.send('wavy:open-external', url),
   onUpdater: (cb: (info: UpdaterEvent) => void) => {
     ipcRenderer.on('wavy:updater', (_e, info: UpdaterEvent) => cb(info));
   },
@@ -111,8 +118,8 @@ contextBridge.exposeInMainWorld('wavy', {
   pipState: (state: PipSnapshot) => ipcRenderer.send(PIP_STATE, state),
   /** card → main renderer: a control was pressed */
   pipAction: (action: PipAction) => ipcRenderer.send(PIP_ACTION, action),
-  /** the card reports its natural height so the window can follow lyrics */
-  pipResize: (height: number) => ipcRenderer.send(PIP_RESIZE, height),
+  /** the card reports its natural size so the native window can follow the island morph */
+  pipResize: (size: PipSize) => ipcRenderer.send(PIP_RESIZE, size),
   pipHello: () => ipcRenderer.invoke(PIP_HELLO) as Promise<PipHello>,
   onPipState: (cb: (state: PipSnapshot) => void) => {
     const handler = (_e: unknown, state: PipSnapshot) => cb(state);

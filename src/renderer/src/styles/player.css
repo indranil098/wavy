@@ -50,6 +50,11 @@
 }
 
 .player.is-full .player-full { visibility: visible; }
+/* collapsed: freeze the expensive backdrop drift instead of painting hidden layers */
+.player:not(.is-full) .np-bg-flow-a, .player:not(.is-full) .np-bg-flow-b, .player:not(.is-full) .np-bg-sheen { animation-play-state: paused !important; }
+/* perf-lite: drop the second screen-blended layer + sheen, keep one cheap wash */
+.perf-lite .np-bg-art-b, .perf-lite .np-bg-sheen, .perf-lite .np-noise { display: none; }
+.perf-lite .np-bg-art { filter: blur(28px) saturate(1.5) brightness(0.95); }
 
 /* --------------------------------------------------------------- backdrop */
 
@@ -184,7 +189,7 @@
   color: var(--np-dim);
   background: rgba(255, 255, 255, 0.055);
   border: 1px solid var(--np-line);
-  transition: background 160ms ease, color 160ms ease;
+  transition: background calc(160ms / var(--speed)) ease, color 160ms ease;
 }
 
 .np-chrome-btn:hover { color: var(--np-text); background: rgba(255, 255, 255, 0.12); }
@@ -370,7 +375,7 @@
   font-size: clamp(30px, 2.4vw, 46px);
   font-weight: 640;
   line-height: 1.06;
-  letter-spacing: -0.03em;
+  letter-spacing: 0.008em;
   color: var(--np-text);
   text-wrap: balance;
   display: -webkit-box;
@@ -409,7 +414,7 @@
   color: var(--np-dim);
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--np-line);
-  transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+  transition: color calc(180ms / var(--speed)) ease, background 180ms ease, border-color 180ms ease;
 }
 
 .np-like:hover { color: var(--np-text); background: rgba(255, 255, 255, 0.1); }
@@ -484,7 +489,7 @@
   background: #fff;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.13), 0 4px 10px rgba(0, 0, 0, 0.45);
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity calc(140ms / var(--speed)) ease;
 }
 
 .np-seek:hover .np-seek-thumb,
@@ -507,6 +512,8 @@
 .np-time:last-child { text-align: right; }
 
 .np-quality {
+  min-width: 96px;
+  text-align: center;
   margin: 0 auto;
   padding: 2px 9px;
   border: 1px solid var(--np-line);
@@ -516,7 +523,7 @@
   font-size: 9.5px;
   letter-spacing: 0.08em;
   white-space: nowrap;
-  transition: color 220ms ease, border-color 220ms ease;
+  transition: color calc(220ms / var(--speed)) ease, border-color 220ms ease;
 }
 
 /* The track is already playing off YouTube; the lossless search is still out.
@@ -557,7 +564,7 @@
   place-items: center;
   border-radius: 50%;
   color: var(--np-dim);
-  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  transition: background calc(160ms / var(--speed)) ease, color 160ms ease, box-shadow 160ms ease;
 }
 
 .np-icon-btn:hover { color: var(--np-text); background: var(--np-hover); }
@@ -609,7 +616,7 @@
   place-items: center;
   border-radius: 50%;
   color: var(--np-dim);
-  transition: color 160ms ease, background 160ms ease;
+  transition: color calc(160ms / var(--speed)) ease, background 160ms ease;
 }
 
 .np-vol-btn:hover { color: var(--np-text); background: var(--np-hover); }
@@ -637,7 +644,7 @@
   place-items: center;
   border-radius: 50%;
   color: var(--np-dim);
-  transition: background 160ms ease, color 160ms ease;
+  transition: background calc(160ms / var(--speed)) ease, color 160ms ease;
 }
 
 .np-menu-btn:hover, .np-menu-btn.is-open { color: var(--np-text); background: var(--np-hover); }
@@ -656,7 +663,7 @@
   min-height: 0;
   opacity: 0;
   overflow: hidden;
-  transition: width 460ms var(--np-ease), opacity 240ms ease;
+  transition: width 460ms var(--np-ease), opacity calc(240ms / var(--speed)) ease;
 }
 
 .np-card.has-lyrics .np-rail { width: clamp(300px, 27vw, 430px); opacity: 1; }
@@ -706,11 +713,11 @@
 .np-rail .lyrics-list { padding: 0 10px 0 0; }
 
 .np-rail .lyrics-line {
-  height: 100px;
+  height: 108px;
   color: var(--np-text);
   font-size: clamp(17px, 2.1vh, 22px);
   /* the wash runs under the words now, so they need their own separation */
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.4);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.28);
 }
 
 .np-rail .lyrics-empty { color: var(--np-dim); font-size: 14px; }
@@ -779,7 +786,7 @@
   padding: 6px 4px 6px 0;
   border-radius: 12px;
   animation: none;
-  transition: background 140ms ease;
+  transition: background calc(140ms / var(--speed)) ease;
   transform: none;
   cursor: default;
   touch-action: none;
@@ -809,7 +816,7 @@
   cursor: grab;
   touch-action: none;
   opacity: 0;
-  transition: opacity 140ms ease, color 140ms ease;
+  transition: opacity calc(140ms / var(--speed)) ease, color 140ms ease;
 }
 
 .queue-rail .queue-row:hover .queue-grip,
@@ -966,12 +973,12 @@
   width: 100%;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   font-family: var(--font-display);
   font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 24px;
+  letter-spacing: 0.008em;
+  line-height: 25px;
   color: var(--np-text);
   text-wrap: balance;
   overflow-wrap: anywhere;
@@ -1089,7 +1096,7 @@
 .np-menu-btn,
 .np-vol-btn,
 .np-chrome-btn {
-  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease,
+  transition: background calc(160ms / var(--speed)) ease, color 160ms ease, box-shadow 160ms ease,
     transform calc(0.16s / var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
 }
 

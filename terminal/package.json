@@ -1,0 +1,30 @@
+{
+  "name": "wavy-terminal",
+  "version": "0.1.1",
+  "description": "Wavy Terminal — YouTube Music in your terminal. Type `wavy` anywhere.",
+  "type": "module",
+  "bin": {
+    "wavy": "./wavy-tui.mjs",
+    "wavy-tui": "./wavy-tui.mjs"
+  },
+  "files": [
+    "*.mjs",
+    "VERSION",
+    "README.md",
+    "wavy.cmd",
+    "wavy",
+    "install.ps1",
+    "install.sh",
+    "uninstall.ps1",
+    "uninstall.sh",
+    "package.json"
+  ],
+  "earlyAccess": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node wavy-tui.mjs"
+  },
+  "license": "AGPL-3.0-only"
+}

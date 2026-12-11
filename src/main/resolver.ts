@@ -83,10 +83,57 @@ async function enrich(track: StreamTrack): Promise<StreamTrack> {
  * main process swaps the cache entry and tells the renderer to re-open the same
  * stream at the current position — that is the audible upgrade.
  */
+/**
+ * Per-load failure memory — the circuit breaker that stops the reroute
+ * ping-pong. Without it, a dead FLAC host rerouted to a dead AAC host,
+ * which rerouted straight back to the same dead FLAC, forever: the chip
+ * flipped FLAC↔AAC and the renderer restarted the song at 0:00 on every
+ * lap (dev logs showed one track rerouting 5+ times in a row). Failed
+ * sources are excluded for the rest of this load; `resolveForPlayback`
+ * (a fresh user-initiated play of the track) clears the slate.
+ */
+const failedSourcesByVideo = new Map<string, Set<string>>();
+const reroutesByVideo = new Map<string, number>();
+/** Reroutes allowed per load before the protocol handler gives up cleanly. */
+const MAX_REROUTES = 3;
+
+function noteSourceFailure(videoId: string, source?: string): Set<string> {
+  let set = failedSourcesByVideo.get(videoId);
+  if (!set) {
+    set = new Set();
+    failedSourcesByVideo.set(videoId, set);
+  }
+  if (source) set.add(source);
+  return set;
+}
+
+/** A fresh play of the track starts with a clean failure slate. */
+export function clearPlaybackFailures(videoId: string): void {
+  failedSourcesByVideo.delete(videoId);
+  reroutesByVideo.delete(videoId);
+}
+
+const upgradesInFlight = new Set<string>();
+
 async function upgradeInBackground(videoId: string, track: StreamTrack): Promise<void> {
+  // one upgrade search per track at a time — repeated load() calls (seeks,
+  // deck flips) used to stack concurrent searches that swapped sources
+  // under each other
+  if (upgradesInFlight.has(videoId)) return;
+  upgradesInFlight.add(videoId);
+  try {
+    await upgradeSearch(videoId, track);
+  } finally {
+    upgradesInFlight.delete(videoId);
+  }
+}
+
+async function upgradeSearch(videoId: string, track: StreamTrack): Promise<void> {
   const wanted = await enrich(track).catch(() => track);
   for (const s of UPGRADE_ORDER) {
     if (streamCache.get(videoId)?.source === s) return;
+    // this source already died under this play — don't resurrect it
+    if (failedSourcesByVideo.get(videoId)?.has(s)) continue;
     announceQuality({ videoId, upgrading: s });
     const t0 = Date.now();
     const r = await resolveFromSource(s, wanted, losslessOpts()).catch((err) => {
@@ -129,6 +176,8 @@ export async function resolveForPlayback(
   track: StreamTrack | null,
   source: string
 ): Promise<StreamInfo | null> {
+  // a fresh play gets a clean slate (see failedSourcesByVideo)
+  clearPlaybackFailures(videoId);
   if (source === 'youtube' || !track?.title) return resolveStream(videoId);
 
   if (source === 'auto') {
@@ -188,11 +237,20 @@ export async function rerouteOnFailure(videoId: string, failedSource?: string): 
   const track: StreamTrack | null = cached?.track ?? null;
   streamCache.delete(videoId);
   invalidateMime(videoId);
+  // circuit breaker: remember who just died and never offer it again this
+  // load. Order is best-first by quality, minus the graveyard.
+  const failed = noteSourceFailure(videoId, failedSource ?? cached?.source);
+  const reroutes = (reroutesByVideo.get(videoId) ?? 0) + 1;
+  reroutesByVideo.set(videoId, reroutes);
+  if (reroutes > MAX_REROUTES) {
+    console.error(
+      `[wavy] reroute budget spent for ${videoId} (${reroutes}) — sources tried: ${[...failed].join(', ')}`
+    );
+    return null;
+  }
   // try the remaining sources, then YouTube as the final safety net
   if (track) {
-    const order: PremiumSource[] = failedSource
-      ? (UPGRADE_ORDER.filter((s) => s !== failedSource) as PremiumSource[])
-      : ['addon', 'jiosaavn', 'monochrome'];
+    const order = UPGRADE_ORDER.filter((s) => !failed.has(s));
     for (const s of order) {
       const r = await resolveFromSource(s, track, losslessOpts()).catch(() => null);
       if (r && r.confidence >= MIN_CONFIDENCE) {
@@ -209,6 +267,9 @@ export async function rerouteOnFailure(videoId: string, failedSource?: string): 
       }
     }
   }
+  // YouTube is the last net — but if it already died this load, a fresh
+  // resolve is the same corpse; let the handler fail cleanly instead.
+  if (failed.has('youtube') && reroutes >= 2) return null;
   return resolveStream(videoId);
 }
 

@@ -18,7 +18,8 @@ body { overflow: hidden; }
 
 .pip-shell {
   box-sizing: border-box;
-  width: min(388px, 100vw);
+  width: min(440px, 100vw);
+  margin: 0 auto;
   padding: 20px;
 }
 
@@ -44,6 +45,7 @@ body { overflow: hidden; }
   overflow: hidden;
   transform-origin: 50% 85%;
   -webkit-app-region: no-drag;
+  transition: border-radius calc(0.38s / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1), padding calc(0.38s / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ---------------------------------------------------------------- header */
@@ -117,7 +119,7 @@ body { overflow: hidden; }
   height: 62px;
   padding: 0;
   border-radius: 50%;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width calc(0.38s / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1), height calc(0.38s / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   -webkit-app-region: no-drag;
 }
 
@@ -176,7 +178,7 @@ body { overflow: hidden; }
   font-size: 16px;
   font-weight: 600;
   line-height: 1.28;
-  letter-spacing: -0.012em;
+  letter-spacing: 0.008em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -195,6 +197,72 @@ body { overflow: hidden; }
 .pip-artist > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pip-sep { flex: 0 0 auto; opacity: 0.5; }
 .pip-album { color: var(--pip-faint); }
+
+/* ------------------------------------------------- dynamic island compact */
+
+.pip-card.is-compact {
+  padding: 8px 10px 8px 12px;
+  border-radius: 999px;
+}
+
+.pip-card.is-compact .pip-main {
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+.pip-card.is-compact .pip-main:active { cursor: grabbing; }
+.pip-card.is-compact .pip-main button { -webkit-app-region: no-drag; }
+
+.pip-card.is-compact .pip-art-wrap {
+  width: 38px;
+  height: 38px;
+}
+
+.pip-card.is-compact .pip-art-hole {
+  width: 5px;
+  height: 5px;
+}
+
+.pip-island-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.pip-card.is-compact .pip-play {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+.pip-island-expand {
+  width: 30px;
+  height: 30px;
+}
+
+.pip-island-line {
+  display: block;
+  min-width: 0;
+  padding-block: 0.14em;
+  color: var(--pip-text);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0.028em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pip-island-fallback {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pip-island-details { overflow: hidden; }
 
 /* -------------------------------------------------------------- controls */
 
@@ -329,7 +397,7 @@ body { overflow: hidden; }
   font-size: 14.5px;
   font-weight: 550;
   line-height: 1.4;
-  letter-spacing: -0.006em;
+  letter-spacing: 0.008em;
   text-align: left;
   text-wrap: pretty;
   overflow-wrap: anywhere;

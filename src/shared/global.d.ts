@@ -2,7 +2,7 @@ import type { Track, StreamInfo, LyricLine } from './types';
 import type { FeedItem, MoodItem } from './feed';
 import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
-import type { PipAction, PipHello, PipOpenOptions, PipSnapshot } from './pip';
+import type { PipAction, PipHello, PipOpenOptions, PipSize, PipSnapshot } from './pip';
 import type { AddonProbe, AddonRef } from './addons';
 import type { AtmosStatus } from './atmos';
 
@@ -166,8 +166,11 @@ declare global {
       appVersion(): Promise<string>;
       updaterCheck(): Promise<{ skipped: boolean }>;
       updaterInstall(): void;
+      openExternal(url: string): void;
       onUpdater(cb: (info: UpdaterEvent) => void): void;
       window(action: 'minimize' | 'maximize' | 'close'): void;
+      windowMaximized(): Promise<boolean>;
+      onWindowState(cb: (maximized: boolean) => void): () => void;
       /** Windows taskbar thumbnail buttons: previous / play-pause / next */
       onMediaAction(cb: (action: 'prev' | 'toggle' | 'next') => void): () => void;
       /** report play state so the middle taskbar button shows the right glyph */
@@ -181,7 +184,7 @@ declare global {
       pipSetPinned(pinned: boolean): void;
       pipState(state: PipSnapshot): void;
       pipAction(action: PipAction): void;
-      pipResize(height: number): void;
+      pipResize(size: PipSize): void;
       pipHello(): Promise<PipHello>;
       onPipState(cb: (state: PipSnapshot) => void): () => void;
       onPipAction(cb: (action: PipAction) => void): () => void;

@@ -21,7 +21,7 @@ export function Sidebar() {
   const roomCode = useRoom((s) => s.code);
   const appVersion = useStore((s) => s.appVersion);
   const updater = useStore((s) => s.updater);
-  const updaterInstall = () => window.wavy.updaterInstall();
+  const openUpdatePopup = useStore((s) => s.openUpdatePopup);
   const updaterCheck = () => void window.wavy.updaterCheck().catch(() => {});
 
   return (
@@ -83,11 +83,11 @@ export function Sidebar() {
         {updater.status === 'ready' && (
           <button
             className="side-update-btn"
-            onClick={updaterInstall}
-            title={`Wavy v${updater.next} is downloaded — restart to apply it`}
+            onClick={openUpdatePopup}
+            title={`Wavy v${updater.next} is downloaded — review what's new, then install`}
           >
             <Icon name="repeat" size={14} />
-            <span>Restart to update</span>
+            <span>Update ready — review</span>
           </button>
         )}
         {updater.status === 'error' && (

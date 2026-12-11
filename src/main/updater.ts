@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, net } from 'electron';
 import { createRequire } from 'node:module';
 import { appendFileSync, existsSync, mkdirSync, statSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,12 +19,26 @@ import { join } from 'node:path';
  * permanent failure the user cannot act on.
  */
 
+/**
+ * Human-facing release details for the pre-install popup. `notes` is the
+ * GitHub release body (falling back to the feed's generated releaseNotes);
+ * the asset fields name the actual installer file on the release.
+ */
+export type ReleaseInfo = {
+  notes?: string;
+  releaseUrl?: string;
+  releaseDate?: string;
+  assetName?: string;
+  assetSize?: number;
+  assetUrl?: string;
+};
+
 export type UpdaterEvent =
   | { type: 'idle'; version: string }
   | { type: 'checking'; version: string }
-  | { type: 'available'; version: string; next: string }
+  | { type: 'available'; version: string; next: string; release?: ReleaseInfo }
   | { type: 'downloading'; version: string; percent: number; mbps: number; transferred: number; total: number }
-  | { type: 'ready'; version: string; next: string }
+  | { type: 'ready'; version: string; next: string; release?: ReleaseInfo }
   | { type: 'error'; version: string; message: string };
 
 type AutoUpdater = typeof import('electron-updater')['autoUpdater'];
@@ -72,6 +86,80 @@ function reason(err: unknown): string {
 
 function current() {
   return app.getVersion();
+}
+
+/** electron-updater notes: a plain string, or per-version entries from the feed. */
+function feedNotes(notes: unknown): string | undefined {
+  if (typeof notes === 'string' && notes.trim()) return notes.trim();
+  if (Array.isArray(notes)) {
+    const parts = notes
+      .map((n) => {
+        const entry = n as { version?: string; note?: string } | null;
+        const note = entry?.note?.trim();
+        if (!note) return '';
+        return entry?.version ? `## ${entry.version}\n\n${note}` : note;
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join('\n\n');
+  }
+  return undefined;
+}
+
+const GH_REPO = 'indranil098/wavy';
+const releaseCache = new Map<string, Promise<ReleaseInfo>>();
+
+/**
+ * The real GitHub release for `version`: body as the notes, the Windows
+ * installer asset (name/size/URL), and the release page. One cached fetch
+ * per version, shared by the available + ready broadcasts. Any failure
+ * resolves to the feed-notes fallback — the popup must never depend on
+ * this succeeding.
+ */
+function enrichRelease(version: string, fallbackNotes?: string): Promise<ReleaseInfo> {
+  const cached = releaseCache.get(version);
+  if (cached) return cached;
+  const promise = (async (): Promise<ReleaseInfo> => {
+    const fallback: ReleaseInfo = { notes: fallbackNotes };
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      let res: Response;
+      try {
+        res = await net.fetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/v${version}`, {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wavy' }
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) {
+        fileLog(`release fetch v${version}: HTTP ${res.status}`);
+        return fallback;
+      }
+      const data = (await res.json()) as {
+        body?: string;
+        html_url?: string;
+        published_at?: string;
+        assets?: Array<{ name: string; size: number; browser_download_url: string }>;
+      };
+      const assets = data.assets ?? [];
+      const asset =
+        assets.find((a) => a.name.toLowerCase().endsWith('.exe')) ?? assets[0];
+      return {
+        notes: data.body?.trim() || fallbackNotes,
+        releaseUrl: data.html_url,
+        releaseDate: data.published_at,
+        assetName: asset?.name,
+        assetSize: asset?.size,
+        assetUrl: asset?.browser_download_url
+      };
+    } catch (err) {
+      fileLog(`release fetch v${version} failed: ${reason(err)}`);
+      return fallback;
+    }
+  })();
+  releaseCache.set(version, promise);
+  return promise;
 }
 
 type UpdaterListener = (info: UpdaterEvent) => void;
@@ -160,7 +248,15 @@ function wire(au: AutoUpdater) {
   au.allowDowngrade = false;
 
   au.on('checking-for-update', () => broadcast({ type: 'checking', version: current() }));
-  au.on('update-available', (info) => broadcast({ type: 'available', version: current(), next: info.version }));
+  au.on('update-available', (info) => {
+    const fallback = feedNotes(info.releaseNotes);
+    broadcast({ type: 'available', version: current(), next: info.version, release: { notes: fallback } });
+    // second broadcast once the GitHub release body + asset land (cached,
+    // so the ready broadcast below reuses it instead of refetching)
+    void enrichRelease(info.version, fallback).then((release) =>
+      broadcast({ type: 'available', version: current(), next: info.version, release })
+    );
+  });
   // without this the sidebar's state machine has no way back to idle, so a
   // "no new version" check left every future visit stuck on a stale status
   au.on('update-not-available', () => {
@@ -184,7 +280,12 @@ function wire(au: AutoUpdater) {
   });
   au.on('update-downloaded', (info) => {
     lastBucket = -1;
-    broadcast({ type: 'ready', version: current(), next: info.version });
+    // 'ready' is the gate for the pre-install popup: hold it until the
+    // release details resolve (already cached from update-available), so
+    // the popup always opens with notes + the real installer file attached.
+    void enrichRelease(info.version, feedNotes(info.releaseNotes)).then((release) =>
+      broadcast({ type: 'ready', version: current(), next: info.version, release })
+    );
   });
   au.on('error', (err) => broadcast({ type: 'error', version: current(), message: reason(err) }));
 }

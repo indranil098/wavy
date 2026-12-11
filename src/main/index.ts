@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, protocol, net, type BrowserWindow as ElectronBrowserWindow } from 'electron';
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { registerIpc } from './ipc';
 import { installThumbnailToolbar } from './taskbar';
 import { initUpdater, installUpdate, observeUpdater, updaterAvailable } from './updater';
@@ -20,8 +21,14 @@ import type { QualityInfo } from '../shared/types';
 installFetchLimits();
 
 const STREAM_TTL = 5 * 60 * 60 * 1000;
-/** No upstream byte this long means the URL is dead, not slow. */
-const UPSTREAM_TIMEOUT = 12_000;
+/**
+ * Time-to-headers deadline for an upstream fetch. 22s, not 12s: several
+ * addon FLAC hosts are free-tier and cold-start slower than that, and
+ * killing them at 12s is what flipped playback FLAC → AAC via reroute.
+ * The timer clears the moment headers arrive, so a slow start never
+ * truncates the body — it only delays declaring a URL dead.
+ */
+const UPSTREAM_TIMEOUT = 22_000;
 
 type CachedStream = {
   url: string;
@@ -61,6 +68,23 @@ if (process.env.NODE_ENV !== 'production') {
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 
+// One Wavy per user: a second launch (double-clicking the icon / Start menu
+// entry while Wavy is already running) focuses the existing window instead
+// of spawning a second player fighting over the same library file.
+let mainWin: BrowserWindowType | null = null;
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const target = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+    if (!target) return;
+    if (target.isMinimized()) target.restore();
+    if (!target.isVisible()) target.show();
+    target.focus();
+  });
+}
+
 // Stream requests are served through a privileged custom protocol:
 // wavy-stream://s/<videoId>  — videoId lives in the PATH (not host) because
 // URL hosts get lowercased and video IDs are case-sensitive.
@@ -83,10 +107,40 @@ protocol.registerSchemesAsPrivileged([
 
 let isQuitting = false;
 
+type SavedWinState = { x?: number; y?: number; width: number; height: number; maximized?: boolean };
+
+function loadWinState(): SavedWinState | null {
+  try {
+    const raw = JSON.parse(readFileSync(join(app.getPath('userData'), 'window-state.json'), 'utf8')) as SavedWinState;
+    if (typeof raw.width !== 'number' || typeof raw.height !== 'number') return null;
+    if (raw.width < 880 || raw.height < 560) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function saveWinState(win: BrowserWindowType): void {
+  try {
+    if (win.isDestroyed()) return;
+    const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    writeFileSync(
+      join(app.getPath('userData'), 'window-state.json'),
+      JSON.stringify({ ...b, maximized: win.isMaximized() })
+    );
+  } catch {
+    // a failed save must never break window management
+  }
+}
+
 function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
+  const savedWinState = loadWinState();
   const win = new BrowserWindow({
-    width: 1920,
-    height: 1078,
+    width: savedWinState?.width ?? 1920,
+    height: savedWinState?.height ?? 1078,
+    ...(savedWinState && typeof savedWinState.x === 'number' && typeof savedWinState.y === 'number'
+      ? { x: savedWinState.x, y: savedWinState.y }
+      : {}),
     useContentSize: true,
     minWidth: 880,
     minHeight: 560,
@@ -105,9 +159,36 @@ function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
     }
   });
 
-  // Open full-window by default. Maximizing while hidden works and avoids a
-  // visible resize between the splash hand-off and the first frame.
-  win.maximize();
+  mainWin = win;
+  win.on('closed', () => {
+    if (mainWin === win) mainWin = null;
+  });
+  // Caption-button glyphs (maximize vs restore) are renderer state driven by
+  // main: broadcast every transition, and persist bounds for the next launch.
+  const sendWinState = () => {
+    if (!win.isDestroyed()) win.webContents.send('wavy:window-state', win.isMaximized());
+  };
+  win.on('maximize', () => {
+    sendWinState();
+    saveWinState(win);
+  });
+  win.on('unmaximize', () => {
+    sendWinState();
+    saveWinState(win);
+  });
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleSave = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveWinState(win), 400);
+  };
+  win.on('resize', scheduleSave);
+  win.on('move', scheduleSave);
+  win.on('close', () => saveWinState(win));
+
+  // Open full-window by default (or whatever the last session left). Maximizing
+  // while hidden works and avoids a visible resize between the splash
+  // hand-off and the first frame.
+  if (!savedWinState || savedWinState.maximized) win.maximize();
 
   // The splash owns the hand-off: the app stays hidden until it has painted
   // behind the loader card, so opening Wavy never flashes an empty frame.
@@ -157,6 +238,7 @@ async function boot(win: BrowserWindowType, ready: Promise<void>, splash: Splash
     if (shown) return;
     shown = true;
     if (!win.isDestroyed()) {
+      win.setProgressBar(-1);
       win.show();
       win.focus();
     }
@@ -170,6 +252,7 @@ async function boot(win: BrowserWindowType, ready: Promise<void>, splash: Splash
       next = info.next;
       splash.set({ state: 'downloading', percent: 0, detail: `v${info.next}` });
     } else if (info.type === 'downloading') {
+      if (!win.isDestroyed()) win.setProgressBar(Math.min(1, Math.max(0, (info.percent ?? 0) / 100)));
       phase = 'downloading';
       splash.set({ state: 'downloading', percent: info.percent, detail: next ? `v${next}` : undefined });
     } else if (info.type === 'ready') {
@@ -304,21 +387,22 @@ app.whenReady().then(() => {
         console.error('[wavy-stream] no source left for', videoId);
         return new Response('source unavailable', { status: 502, headers: cors });
       }
-      // keep the player's quality chip honest after a reroute — and tell the
-      // renderer to restart the track: a byte offset from a different file is
-      // garbage (or instantly "ends"), so the new source is served from 0
-      BrowserWindow.getAllWindows().forEach((w) =>
-        w.webContents.send('wavy:quality', { videoId, quality: updated.quality, rerouted: true })
-      );
       // the new source is a different file: restart at bytes=0, never replay
       // the old byte offset across the codec change
       const retry = await fetchUpstream(updated.url);
       if (!retry) return new Response('source unavailable', { status: 502, headers: cors });
       console.log(`[wavy-stream] ${videoId} retry upstream=${retry.status} ct=${retry.headers.get('content-type')}`);
       if (retry.status >= 400) return new Response('source unavailable', { status: 502, headers: cors });
+      // only now — with a live replacement in hand — tell the renderer:
+      // it deck-swaps to the new source at the same playback position.
+      // (Broadcasting before the retry raced the swap against a source
+      // that might itself be dead.)
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('wavy:quality', { videoId, quality: updated.quality, rerouted: true })
+      );
       // the source (and often the codec) changed — the old sniff no longer applies
       invalidateMime(videoId);
-      return typedAudio(retry, videoId, updated.quality?.codec, range, cors);
+      return typedAudio(retry, videoId, updated.quality?.codec, undefined, cors);
     }
   });
 

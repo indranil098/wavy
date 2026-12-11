@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ChevronDown,
+  ChevronUp,
   GripHorizontal,
   Heart,
   Loader2,
@@ -124,6 +126,49 @@ function PipLyrics({
   );
 }
 
+/**
+ * The compact island's centrepiece: just the line being sung. It falls
+ * back to title/author before the first synced line lands.
+ */
+function PipIslandLyric({ snapshot, time }: { snapshot: PipSnapshot; time: number }) {
+  const { lyrics, lyricsState, track } = snapshot;
+  const synced = lyricsState === 'ready' && lyrics.length > 0 && lyrics[0].time >= 0;
+  const index = useMemo(() => (synced ? activeIndex(lyrics, time) : -1), [lyrics, synced, time]);
+  const line = index >= 0 ? lyrics[index] : null;
+  const words = line?.words?.length ? line.words : null;
+
+  if (!line) {
+    return (
+      <span className='pip-island-fallback'>
+        <span className='pip-title' title={track?.title}>{track?.title}</span>
+        {track?.author ? <span className='pip-artist'><span>{track.author}</span></span> : null}
+      </span>
+    );
+  }
+
+  return (
+    <AnimatePresence mode='wait' initial={false}>
+      <motion.span
+        key={index}
+        className='pip-island-line'
+        initial={{ opacity: 0, y: 8, filter: 'blur(3px)' }}
+        animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+        exit={{ opacity: 0, y: -8, filter: 'blur(3px)' }}
+        transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+        title={line.text}
+      >
+        {words
+          ? words.map((word, i) => (
+              <span key={i} className='kw' style={{ '--p': wordProgress(word.start, word.end, time) } as CSSProperties}>
+                {word.text}
+              </span>
+            ))
+          : line.text}
+      </motion.span>
+    </AnimatePresence>
+  );
+}
+
 function EmptyCard({ bridge, connecting }: { bridge: PipBridge; connecting: boolean }) {
   return (
     <div className='pip-card is-empty'>
@@ -153,6 +198,9 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
   const [snapshot, setSnapshot] = useState<PipSnapshot | null>(null);
   const [pinned, setPinned] = useState(true);
   const [time, setTime] = useState(0);
+  const [islandOpen, setIslandOpen] = useState(false);
+  const [islandPinned, setIslandPinned] = useState(false);
+  const islandHoverTimer = useRef<number | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -201,24 +249,29 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
     return () => cancelAnimationFrame(raf);
   }, [snapshot]);
 
-  // The shell's height is the window's height. A trailing throttle keeps the
-  // native resize from outpacing the compositor while the lyric section grows.
+  // The shell's natural size is the native window's size. Reporting both
+  // dimensions lets the shell morph between compact and expanded while the
+  // main process keeps it anchored to the same resting edge.
   useEffect(() => {
     const el = shellRef.current;
     if (!el) return;
     let timer = 0;
-    let last = 0;
+    let lastWidth = 0;
+    let lastHeight = 0;
     const report = () => {
       timer = 0;
-      const height = Math.ceil(el.getBoundingClientRect().height);
-      if (height > 0 && height !== last) {
-        last = height;
-        bridge.resize(height);
+      const rect = el.getBoundingClientRect();
+      const width = Math.ceil(rect.width);
+      const height = Math.ceil(rect.height);
+      if (width > 0 && height > 0 && (width !== lastWidth || height !== lastHeight)) {
+        lastWidth = width;
+        lastHeight = height;
+        bridge.resize({ width, height });
       }
     };
     const schedule = () => {
       if (timer) return;
-      timer = window.setTimeout(report, 28);
+      timer = window.setTimeout(report, 16);
     };
     const ro = new ResizeObserver(schedule);
     ro.observe(el);
@@ -234,6 +287,44 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
   const duration = snapshot?.duration || track?.duration || 0;
   const lyricsOpen = snapshot?.lyricsOpen ?? false;
   const liked = snapshot?.liked ?? false;
+  const pipIslandMode = snapshot?.pipIslandMode ?? 'dynamic';
+  const islandExpanded = pipIslandMode === 'expanded' || (pipIslandMode === 'dynamic' && (islandOpen || islandPinned));
+  const shellWidth = islandExpanded ? 440 : 360;
+
+  useEffect(() => {
+    if (pipIslandMode === 'expanded') {
+      setIslandOpen(true);
+      setIslandPinned(false);
+    } else if (pipIslandMode === 'compact') {
+      setIslandOpen(false);
+      setIslandPinned(false);
+    }
+  }, [pipIslandMode]);
+
+  useEffect(() => () => {
+    if (islandHoverTimer.current) window.clearTimeout(islandHoverTimer.current);
+  }, []);
+
+  const islandEnter = () => {
+    if (pipIslandMode !== 'dynamic') return;
+    if (islandHoverTimer.current) window.clearTimeout(islandHoverTimer.current);
+    islandHoverTimer.current = window.setTimeout(() => setIslandOpen(true), 160);
+  };
+
+  const islandLeave = () => {
+    if (islandHoverTimer.current) window.clearTimeout(islandHoverTimer.current);
+    if (!islandPinned) setIslandOpen(false);
+  };
+
+  const expandIsland = () => {
+    setIslandPinned(true);
+    setIslandOpen(true);
+  };
+
+  const collapseIsland = () => {
+    setIslandPinned(false);
+    setIslandOpen(false);
+  };
 
   const toggle = () => {
     if (!snapshot) return;
@@ -270,24 +361,54 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
 
   if (!snapshot || !track) {
     return (
-      <div className='pip-shell' ref={shellRef}>
+      <motion.div
+        className='pip-shell'
+        ref={shellRef}
+        initial={false}
+        animate={{ width: 360 }}
+        transition={{ ...SPRING, width: { type: 'spring', stiffness: 260, damping: 28, mass: 0.9 } }}
+      >
         <EmptyCard bridge={bridge} connecting={!snapshot} />
-      </div>
+      </motion.div>
     );
   }
 
   const remaining = duration > 0 ? Math.max(0, duration - time) : 0;
 
   return (
-    <div className='pip-shell' ref={shellRef}>
+    <motion.div
+      className='pip-shell'
+      ref={shellRef}
+      initial={false}
+      animate={{ width: shellWidth }}
+      transition={{ ...SPRING, width: { type: 'spring', stiffness: 260, damping: 28, mass: 0.9 } }}
+    >
       <motion.section
-        className={'pip-card' + (playing ? ' is-playing' : '')}
+        className={'pip-card pip-island ' + (islandExpanded ? 'is-expanded' : 'is-compact') + (playing ? ' is-playing' : '')}
         initial={{ opacity: 0, y: 12, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={SPRING}
+        onMouseEnter={islandEnter}
+        onMouseLeave={islandLeave}
+        onClick={(e) => {
+          const target = e.target instanceof Element ? e.target : null;
+          if (target?.closest('button, input, .pip-seek, .pip-head')) return;
+          if (islandExpanded) expand();
+          else if (pipIslandMode === 'dynamic') expandIsland();
+        }}
         aria-label='Picture-in-picture player'
       >
-        <header className='pip-head'>
+        <AnimatePresence initial={false}>
+          {islandExpanded && (
+            <motion.header
+              key='pip-island-head'
+              className='pip-head'
+              initial={{ height: 0, opacity: 0, marginBottom: 0 }}
+              animate={{ height: 22, opacity: 1, marginBottom: 11 }}
+              exit={{ height: 0, opacity: 0, marginBottom: 0 }}
+              transition={{ height: { type: 'spring', stiffness: 300, damping: 30, mass: 0.9 }, opacity: { duration: 0.18 } }}
+              style={{ overflow: 'hidden' }}
+            >
           <span className='pip-grip' aria-hidden='true'>
             <GripHorizontal size={13} />
           </span>
@@ -300,6 +421,17 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
             {playing ? 'Now playing' : 'Paused'}
           </span>
           <div className='pip-head-actions'>
+            {pipIslandMode === 'dynamic' && (
+              <button
+                type='button'
+                className='pip-icon'
+                onClick={collapseIsland}
+                aria-label='Compact picture-in-picture player'
+                title='Compact'
+              >
+                <ChevronUp size={13} />
+              </button>
+            )}
             <button
               type='button'
               className='pip-icon'
@@ -335,15 +467,20 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
               <X size={14} />
             </button>
           </div>
-        </header>
+            </motion.header>
+          )}
+        </AnimatePresence>
 
         <div className='pip-main'>
           <button
             type='button'
             className='pip-art-wrap'
-            onClick={expand}
-            aria-label='Open the full player'
-            title='Open the full player'
+            onClick={() => {
+              if (!islandExpanded && pipIslandMode === 'dynamic') expandIsland();
+              else expand();
+            }}
+            aria-label={islandExpanded ? 'Open the full player' : 'Expand picture-in-picture player'}
+            title={islandExpanded ? 'Open the full player' : 'Expand'}
           >
             <AnimatePresence initial={false}>
               <motion.span
@@ -363,30 +500,81 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
           <div className='pip-meta'>
             <AnimatePresence initial={false} mode='wait'>
               <motion.div
-                key={track.videoId}
+                key={track.videoId + ':' + (islandExpanded ? 'expanded' : 'compact')}
                 className='pip-meta-inner'
                 initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: 'easeOut' }}
               >
-                <div className='pip-title' title={track.title}>
-                  {track.title}
-                </div>
-                <div className='pip-artist' title={track.author + (track.album ? ' · ' + track.album : '')}>
-                  {track.author ? <span>{track.author}</span> : null}
-                  {track.album && (
-                    <>
-                      {track.author && <span className='pip-sep'>·</span>}
-                      <span className='pip-album'>{track.album}</span>
-                    </>
-                  )}
-                </div>
+                {islandExpanded ? (
+                  <>
+                    <div className='pip-title' title={track.title}>
+                      {track.title}
+                    </div>
+                    <div className='pip-artist' title={track.author + (track.album ? ' · ' + track.album : '')}>
+                      {track.author ? <span>{track.author}</span> : null}
+                      {track.album && (
+                        <>
+                          {track.author && <span className='pip-sep'>·</span>}
+                          <span className='pip-album'>{track.album}</span>
+                        </>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <PipIslandLyric snapshot={snapshot} time={time} />
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
+          {!islandExpanded && (
+            <div className='pip-island-actions'>
+              <button
+                type='button'
+                className='pip-play'
+                onClick={toggle}
+                aria-label={playing ? 'Pause' : 'Play'}
+                title={playing ? 'Pause' : 'Play'}
+              >
+                <AnimatePresence initial={false} mode='wait'>
+                  <motion.span
+                    key={playing ? 'pause' : 'play'}
+                    className='pip-play-glyph'
+                    initial={{ opacity: 0, scale: 0.65 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.65 }}
+                    transition={{ duration: 0.13, ease: 'easeOut' }}
+                  >
+                    {playing ? <Pause size={15} fill='currentColor' /> : <Play size={15} fill='currentColor' />}
+                  </motion.span>
+                </AnimatePresence>
+              </button>
+              {pipIslandMode === 'dynamic' && (
+                <button
+                  type='button'
+                  className='pip-icon pip-island-expand'
+                  onClick={expandIsland}
+                  aria-label='Expand picture-in-picture player'
+                  title='Expand'
+                >
+                  <ChevronDown size={15} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
+        <AnimatePresence initial={false}>
+          {islandExpanded && (
+            <motion.div
+              key='pip-island-details'
+              className='pip-island-details'
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ height: { type: 'spring', stiffness: 300, damping: 30, mass: 0.9 }, opacity: { duration: 0.18 } }}
+            >
         <div className='pip-controls'>
           <div className='pip-transport'>
             <button type='button' className='pip-skip' onClick={() => bridge.action({ type: 'prev' })} aria-label='Previous track' title='Previous'>
@@ -467,7 +655,10 @@ export function PipApp({ bridge }: { bridge: PipBridge }) {
             </motion.div>
           )}
         </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.section>
-    </div>
+    </motion.div>
   );
 }

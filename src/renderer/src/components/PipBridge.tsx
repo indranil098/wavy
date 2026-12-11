@@ -36,6 +36,8 @@ function buildSnapshot(): PipSnapshot | null {
     lyricsOpen: s.pipLyrics,
     blur: s.blurEffects,
     theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+    pipIslandPosition: s.pipIslandPosition,
+    pipIslandMode: s.pipIslandMode,
     at: Date.now()
   };
 }

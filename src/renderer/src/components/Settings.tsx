@@ -93,6 +93,10 @@ export function Settings() {
   const setMotionSpeed = useStore((s) => s.setMotionSpeed);
   const blurEffects = useStore((s) => s.blurEffects);
   const setBlurEffects = useStore((s) => s.setBlurEffects);
+  const pipIslandPosition = useStore((s) => s.pipIslandPosition);
+  const setPipIslandPosition = useStore((s) => s.setPipIslandPosition);
+  const pipIslandMode = useStore((s) => s.pipIslandMode);
+  const setPipIslandMode = useStore((s) => s.setPipIslandMode);
   const pipPinned = useStore((s) => s.pipPinned);
   const setPipPinned = useStore((s) => s.setPipPinned);
   // the real version, so the About line never goes stale again
@@ -321,6 +325,38 @@ export function Settings() {
                       <i />
                     </span>
                   </button>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>Picture-in-picture position</span>
+                    <small>Where the picture-in-picture Dynamic Island lives. This does not move the in-app mini player, which stays at the bottom.</small>
+                  </div>
+                  <select
+                    value={pipIslandPosition}
+                    onChange={(e) => setPipIslandPosition(e.target.value as typeof pipIslandPosition)}
+                    aria-label="Picture-in-picture position"
+                  >
+                    <option value="top-center">Top centre — Dynamic Island</option>
+                    <option value="top-left">Top left</option>
+                    <option value="top-right">Top right</option>
+                    <option value="bottom-center">Bottom centre — classic pill</option>
+                    <option value="bottom-right">Bottom right</option>
+                  </select>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>Picture-in-picture style</span>
+                    <small>Applies only to picture-in-picture. Dynamic Island morphs from compact to full on hover or click; Expanded always shows every control; Compact never grows.</small>
+                  </div>
+                  <select
+                    value={pipIslandMode}
+                    onChange={(e) => setPipIslandMode(e.target.value as typeof pipIslandMode)}
+                    aria-label="Picture-in-picture style"
+                  >
+                    <option value="dynamic">Dynamic Island — morphs</option>
+                    <option value="expanded">Always expanded</option>
+                    <option value="compact">Always compact</option>
+                  </select>
                 </div>
                 <div className="settings-row">
                   <div className="settings-label">

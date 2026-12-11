@@ -186,7 +186,15 @@ export function DiscoveryHero({ items, loading }: { items: FeedItem[]; loading?:
                   aria-label={`Show ${pick.title}`}
                   className={`discovery-dot ${i === index ? 'is-on' : ''}`}
                   onClick={() => goTo(i)}
-                />
+                >
+                  {i === index && !reduced && (
+                    <span
+                      key={`${timerKey}-${index}`}
+                      className="discovery-dot-fill"
+                      style={{ animationPlayState: paused ? 'paused' : 'running' }}
+                    />
+                  )}
+                </button>
               ))}
             </div>
           </>

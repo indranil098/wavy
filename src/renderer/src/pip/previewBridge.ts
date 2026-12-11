@@ -72,6 +72,8 @@ export function createPreviewBridge(): PipBridge {
     lyricsOpen,
     blur: true,
     theme: 'dark',
+    pipIslandPosition: 'top-center',
+    pipIslandMode: 'dynamic',
     at: Date.now()
   });
 

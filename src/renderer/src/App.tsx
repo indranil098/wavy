@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import { useStore } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProgressiveBlur } from './components/ProgressiveBlur';
@@ -13,6 +13,7 @@ import { Collection } from './components/Collection';
 import { Player } from './components/Player';
 import { PipBridge } from './components/PipBridge';
 import { ShortcutSheet } from './components/ShortcutSheet';
+import { UpdatePopup } from './components/UpdatePopup';
 import { ListenTogether } from './components/ListenTogether';
 import { useRoom } from './room/engine';
 import { ContextMenuHost } from './components/ContextMenu';
@@ -30,6 +31,9 @@ export default function App() {
   const hasQueue = useStore((s) => s.queue.length > 0);
   const expanded = useStore((s) => s.expanded);
   const viewRef = useRef<HTMLDivElement>(null);
+  const scrollCache = useRef<Record<string, number>>({});
+  const prevViewRef = useRef(view);
+  const [perfLite, setPerfLite] = useState(false);
 
   // restore the saved endpoint before the first play; ensureGraph() applies it
   // to the AudioContext as soon as playback creates one. Direct mode also
@@ -49,9 +53,63 @@ export default function App() {
 
   // every view change starts at the top — scrolling Home then opening Search
   // used to land you mid-page with the hero above the fold
-  useEffect(() => {
-    viewRef.current?.scrollTo(0, 0);
+  // Restore each view's scroll position instead of resetting to the top.
+  // The .view scroller is one persistent node, so capture the outgoing
+  // view's offset before the incoming content paints, then apply its own.
+  useLayoutEffect(() => {
+    const el = viewRef.current;
+    if (el) {
+      scrollCache.current[prevViewRef.current] = el.scrollTop;
+      el.scrollTop = scrollCache.current[view] ?? 0;
+    }
+    prevViewRef.current = view;
   }, [view]);
+
+  // Pause expensive infinite animations while the window is hidden/minimized
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => root.classList.toggle('app-hidden', document.hidden);
+    apply();
+    document.addEventListener('visibilitychange', apply);
+    return () => {
+      document.removeEventListener('visibilitychange', apply);
+      root.classList.remove('app-hidden');
+    };
+  }, []);
+
+  // Auto-degrade: sample real frame rate a few seconds after launch (past
+  // startup jank). If the machine cannot hold ~40fps with blur on, drop the
+  // priciest blend layers via .perf-lite instead of making the user hunt
+  // for the Blur toggle in Settings.
+  useEffect(() => {
+    if (!blurEffects) {
+      setPerfLite(false);
+      return;
+    }
+    let raf = 0;
+    let frames = 0;
+    let start = 0;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const tick = (now: number) => {
+        if (cancelled) return;
+        if (!start) start = now;
+        frames++;
+        if (frames >= 150) {
+          const fps = (frames / Math.max(1, now - start)) * 1000;
+          if (fps < 40 && !document.hidden) setPerfLite(true);
+          return;
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    };
+  }, [blurEffects]);
 
   // Global keyboard controls. Text fields own every key; a focused button owns
   // Space/Enter only, so shortcuts keep working after clicking a card.
@@ -176,18 +234,27 @@ export default function App() {
       {/* is-player-full: drag regions (sidebar rail, drag strip) must not pierce
           the expanded player — Electron app-regions ignore z-order, so a drag
           surface underneath eats clicks on player controls */}
-      <div className={`app${expanded ? ' is-player-full' : ''}${blurEffects ? '' : ' no-blur'}`}>
+      <div
+        className={`app${expanded ? ' is-player-full' : ''}${blurEffects ? '' : ' no-blur'}${perfLite ? ' perf-lite' : ''}`}
+      >
         <ErrorBoundary>
           <TopCluster />
           <div className="app-body">
             <Sidebar />
             <main className="view-wrap">
               <div className={`view${view === 'home' ? ' is-home' : ''}`} ref={viewRef}>
+                <motion.div
+                  key={view}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                >
                 {view === 'home' && <Home />}
                 {view === 'search' && <Search />}
                 {view === 'library' && <Library />}
                 {view === 'settings' && <Settings />}
                 {view === 'collection' && <Collection />}
+                </motion.div>
               </div>
               {/* real progressive blur — six feathered backdrop bands */}
               {hasQueue && <ProgressiveBlur edge="bottom" height={120} />}
@@ -198,6 +265,7 @@ export default function App() {
           <PipBridge />
           <ListenTogether />
           <ShortcutSheet />
+          <UpdatePopup />
           <ContextMenuHost />
           <AddToPlaylist />
         </ErrorBoundary>

@@ -1,4 +1,4 @@
-import type { PipAction, PipHello, PipSnapshot } from '../../../shared/pip';
+import type { PipAction, PipHello, PipSize, PipSnapshot } from '../../../shared/pip';
 
 /**
  * The card only knows this narrow surface, never Electron itself. That keeps
@@ -10,7 +10,7 @@ export interface PipBridge {
   onPin(cb: (pinned: boolean) => void): () => void;
   setPinned(pinned: boolean): void;
   action(action: PipAction): void;
-  resize(height: number): void;
+  resize(size: PipSize): void;
   close(): void;
 }
 
@@ -24,7 +24,7 @@ export function electronPipBridge(): PipBridge | null {
     onPin: (cb) => api.onPipPin(cb),
     setPinned: (pinned) => api.pipSetPinned(pinned),
     action: (action) => api.pipAction(action),
-    resize: (height) => api.pipResize(height),
+    resize: (size) => api.pipResize(size),
     close: () => api.pipClose()
   };
 }

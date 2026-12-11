@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
+import type { MotionValue } from 'framer-motion';
 import * as SliderPrimitive from '@radix-ui/react-slider';
 import {
   ChevronDown,
@@ -17,24 +18,25 @@ import {
   Users,
   SkipBack,
   SkipForward,
-  Square,
   X,
 } from 'lucide-react';
 import { audio, useStore } from '../store';
 import { useRoom } from '../room/engine';
-import type { Track } from '../../../shared/types';
+import type { LyricLine, Track } from '../../../shared/types';
 import { trackThumb } from '../../../shared/thumbs';
 import { BurnArt } from './BurnArt';
 import { QueuePanel } from './QueuePanel';
 import { TrackMenu } from './TrackMenu';
 import { anchorFromEvent, openTrackMenu } from './ContextMenu';
 import { SPRING, SmartArt, SliderCore, fmtTime } from './playerKit';
+import { Icon } from './Icons';
+import { useWindowMaximized } from './TitleBar';
 
 /* ------------------------------------------------------------------ lyrics */
 
 // fallback only — the live line box is measured from the DOM (the rail's type
 // scale moves with the viewport), and the scroll anchor is computed from it
-const LINE_STEP = 100;
+const LINE_STEP = 108;
 
 function LyricsSourcePicker() {
   const providers = useStore((s) => s.providers);
@@ -66,10 +68,83 @@ function LyricsSourcePicker() {
   );
 }
 
+/**
+ * Smooth per-line falloff as a function of signed distance from the play
+ * position (in line units, fractional). Continuous — no cliffs where a
+ * line suddenly snaps blurred/unblurred or bright/dim (the old dist<=2
+ * cutoff made distant lines *sharper* than near ones). Past (sung) lines
+ * sit a touch dimmer than upcoming ones at the same distance, like the
+ * current line leaving focus.
+ */
+function lineOpacity(d: number): number {
+  const a = Math.abs(d);
+  const base = 1 / (1 + a * 0.85);
+  return d < 0 ? base * 0.88 : base;
+}
+function lineBlur(d: number): number {
+  // asymptotic: 0 at the sung line, ~1.4px one away, saturating ~3.4px far
+  return 3.4 * (1 - Math.exp(-0.5 * Math.abs(d)));
+}
+function lineScale(d: number): number {
+  return 1 - 0.07 * (1 - Math.exp(-0.45 * Math.abs(d)));
+}
+
+const LyricsLine = memo(function LyricsLine({
+  line,
+  index,
+  pos,
+  synced,
+  isWord,
+  registerRef,
+  onSeekLine,
+}: {
+  line: LyricLine;
+  index: number;
+  pos: MotionValue<number>;
+  synced: boolean;
+  isWord: boolean;
+  registerRef: (i: number, el: HTMLDivElement | null) => void;
+  onSeekLine: (time: number) => void;
+}) {
+  // MotionValues, not React state: these update at display rate straight
+  // from the audio clock with zero re-renders (Apple-style continuous
+  // focus pull as the fractional play position moves through the lines).
+  const opacity = useTransform(pos, (v) => lineOpacity(v - index));
+  const scale = useTransform(pos, (v) => lineScale(v - index));
+  const filter = useTransform(pos, (v) => `blur(${lineBlur(v - index).toFixed(2)}px)`);
+  return (
+    <motion.div
+      ref={(el) => registerRef(index, el)}
+      className="lyrics-line"
+      style={
+        synced
+          ? { opacity, scale, filter, transformOrigin: 'left center' }
+          : { opacity: 0.82 }
+      }
+      onClick={() => synced && onSeekLine(line.time)}
+    >
+      <span className="lyrics-line-text">
+        {isWord && line.words
+          ? line.words.map((w, j) => (
+              <span
+                key={j}
+                className="kw"
+                data-start={w.start}
+                data-end={w.end}
+                style={{ '--p': '0%' } as React.CSSProperties}
+              >
+                {w.text}
+              </span>
+            ))
+          : line.text}
+      </span>
+    </motion.div>
+  );
+});
+
 function Lyrics() {
   const lyrics = useStore((s) => s.lyrics);
   const lyricsState = useStore((s) => s.lyricsState);
-  const time = useStore((s) => s.time);
   const seek = useStore((s) => s.seek);
   const listRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -78,43 +153,79 @@ function Lyrics() {
   const synced = lyrics.length > 0 && lyrics[0].time >= 0;
   const isWord = synced && lyrics.some((l) => l.words?.length);
 
-  const activeIdx = useMemo(() => {
-    if (!synced) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.length; i++) {
-      if (lyrics[i].time <= time + 0.25) idx = i;
-      else break;
-    }
-    return idx;
-  }, [lyrics, time, synced]);
+  // Fractional play position in line units (e.g. 12.4 = 40% from line 12
+  // to line 13). Driven by the audio clock on rAF — never React state.
+  const pos = useMotionValue(-1);
 
-  activeIdxRef.current = activeIdx;
-
-  // The line the rail is watching. Until the first timestamp nothing is
-  // "active" yet — anchoring on the opening line keeps the lyrics in the
-  // middle from the first frame instead of a dim smear against the top edge.
-  const anchorIdx = synced ? Math.max(activeIdx, 0) : -1;
-
-  // karaoke sweep — 60fps fill driven straight from the audio clock
+  // 60fps clock: fractional position for the focus pull + karaoke sweep.
   useEffect(() => {
-    if (!isWord) return;
+    if (!synced) {
+      pos.set(-1);
+      activeIdxRef.current = -1;
+      return;
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let raf = 0;
+    let lastIdx = -999;
     const tick = () => {
-      const t = audio.currentTime * 1000;
-      const el = lineRefs.current.get(activeIdxRef.current);
-      if (el) {
-        el.querySelectorAll<HTMLSpanElement>('.kw').forEach((sp) => {
-          const s = Number(sp.dataset.start);
-          const e = Number(sp.dataset.end);
-          const p = Math.min(1, Math.max(0, (t - s) / Math.max(1, e - s)));
-          sp.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
+      const t = audio.currentTime;
+      let idx = -1;
+      for (let i = 0; i < lyrics.length; i++) {
+        if (lyrics[i].time <= t + 0.25) idx = i;
+        else break;
+      }
+      activeIdxRef.current = idx;
+      // word colours: when the sung line changes (incl. seeks / new track),
+      // reset every line's sweep — past fully lit, upcoming dim — then the
+      // sweep below paints only the active line.
+      if (isWord && idx !== lastIdx) {
+        lastIdx = idx;
+        lineRefs.current.forEach((el, i) => {
+          const fill = i < idx ? '100%' : '0%';
+          el.querySelectorAll<HTMLSpanElement>('.kw').forEach((sp) => sp.style.setProperty('--p', fill));
         });
       }
+      if (isWord && idx >= 0) {
+        const el = lineRefs.current.get(idx);
+        if (el) {
+          const nowMs = t * 1000;
+          el.querySelectorAll<HTMLSpanElement>('.kw').forEach((sp) => {
+            const s = Number(sp.dataset.start);
+            const e = Number(sp.dataset.end);
+            const p = Math.min(1, Math.max(0, (nowMs - s) / Math.max(1, e - s)));
+            sp.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
+          });
+        }
+      }
+      // fractional position toward the next line (smoothstep-eased so the
+      // hand-off breathes instead of moving at constant speed)
+      let next = 0;
+      if (idx < 0) {
+        // before the first timestamp the opening line already holds focus
+        next = 0;
+      } else if (reduced) {
+        next = idx;
+      } else {
+        const cur = lyrics[idx];
+        const nxt = lyrics[idx + 1];
+        if (nxt && nxt.time > cur.time) {
+          // hand off in the last ~2s before the next line (Apple-style
+          // anticipation), not stretched across a long instrumental gap
+          const gap = nxt.time - cur.time;
+          const span = Math.min(2.2, gap * 0.5);
+          const from = nxt.time - span;
+          const raw = Math.min(1, Math.max(0, (t + 0.25 - from) / Math.max(0.05, span)));
+          next = idx + raw * raw * (3 - 2 * raw);
+        } else {
+          next = idx;
+        }
+      }
+      if (Math.abs(pos.get() - next) > 0.0005 || (next === -1 && pos.get() !== -1)) pos.set(next);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [isWord, activeIdx]);
+  }, [synced, isWord, lyrics, pos]);
 
   // Measure once per lyric set: the rail's height decides where the anchor
   // line sits, and the step comes from the real CSS line box.
@@ -134,6 +245,19 @@ function Lyrics() {
     return () => ro.disconnect();
   }, [lyrics, lyricsState]);
 
+  const registerRef = useCallback((i: number, el: HTMLDivElement | null) => {
+    if (el) lineRefs.current.set(i, el);
+    else lineRefs.current.delete(i);
+  }, []);
+  const onSeekLine = useCallback(
+    (time: number) => seek(Math.max(0, time - 0.15)),
+    [seek]
+  );
+
+  // The list rides the same fractional position: the anchor line eases
+  // through the centre instead of stepping line-by-line.
+  const listY = useTransform(pos, (v) => -Math.max(0, v) * metrics.step);
+
   if (lyricsState !== 'ready' || !lyrics.length) {
     return (
       <div className="lyrics-empty">
@@ -146,62 +270,31 @@ function Lyrics() {
   // padding lets the first and last lines reach it, so the list never starts
   // pinned to the top or stops short of the end.
   const centerPad = synced ? Math.max(0, metrics.viewH / 2 - metrics.step / 2) : 0;
-  const offset = anchorIdx > 0 ? anchorIdx * metrics.step : 0;
 
   return (
     <div className="lyrics-viewport">
-      <div
+      <motion.div
         ref={listRef}
         className={`lyrics-list ${synced ? 'is-synced' : ''}`}
         style={{
-          transform: `translateY(-${offset}px)`,
+          y: listY,
           paddingTop: centerPad,
           paddingBottom: centerPad,
         }}
       >
-        {lyrics.map((line, i) => {
-          const dist = synced ? Math.abs(i - anchorIdx) : 99;
-          const sung = synced && i < anchorIdx;
-          return (
-            <div
-              key={i}
-              ref={(el) => {
-                if (el) lineRefs.current.set(i, el);
-                else lineRefs.current.delete(i);
-              }}
-              className={`lyrics-line ${i === anchorIdx ? 'active' : ''}`}
-              style={
-                {
-                  filter: `blur(${Math.min(dist, 3) * 1.4}px)`,
-                  opacity: dist === 0 ? 1 : sung ? 0.55 : Math.max(0.28, 0.5 - dist * 0.04),
-                } as React.CSSProperties
-              }
-              onClick={() => synced && seek(Math.max(0, line.time - 0.15))}
-            >
-              <span className="lyrics-line-text">
-                {isWord && line.words
-                  ? line.words.map((w, j) => {
-                      // the opening line reads fully before the song reaches it
-                      const past = i < anchorIdx || (i === anchorIdx && activeIdx < 0);
-                      const active = i === activeIdx;
-                      return (
-                        <span
-                          key={j}
-                          className="kw"
-                          data-start={w.start}
-                          data-end={w.end}
-                          style={(past ? { '--p': '100%' } : active ? {} : { '--p': '0%' }) as React.CSSProperties}
-                        >
-                          {w.text}
-                        </span>
-                      );
-                    })
-                  : line.text}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+        {lyrics.map((line, i) => (
+          <LyricsLine
+            key={i}
+            line={line}
+            index={i}
+            pos={pos}
+            synced={synced}
+            isWord={isWord}
+            registerRef={registerRef}
+            onSeekLine={onSeekLine}
+          />
+        ))}
+      </motion.div>
     </div>
   );
 }
@@ -446,7 +539,7 @@ function CoverArt({ track }: { track: Track }) {
   return (
     <div className={`np-art${burning ? ' is-burning' : ''}`} onContextMenu={(e) => e.preventDefault()}>
       <div className="np-art-bloom" aria-hidden="true">
-        <SmartArt track={track} className="np-art-bloom-img" />
+        <SmartArt track={track} className="np-art-bloom-img" variant="bg" />
       </div>
       <div className="np-art-frame">
         <BurnArt track={track} className="np-art-img" onBurning={setBurning} />
@@ -456,21 +549,38 @@ function CoverArt({ track }: { track: Track }) {
   );
 }
 
+/** Mini pill timing row -- isolated time subscriber (see SeekBar). */
+function MiniSeekRow({ trackDuration, onSeek }: { trackDuration: number; onSeek: (s: number) => void }) {
+  const time = useStore((s) => s.time);
+  const storeDuration = useStore((s) => s.duration);
+  const dur = storeDuration || trackDuration || 0;
+  return (
+    <div className="player-mini-bottom">
+      <span className="player-mini-time">{fmtTime(time)}</span>
+      <SliderCore time={time} duration={dur} onSeek={onSeek} className="np-seek-mini" />
+      <span className="player-mini-time is-right">-{fmtTime(Math.max(0, dur - time))}</span>
+    </div>
+  );
+}
+
 function SeekBar({
-  time,
-  duration,
+  trackDuration,
   loading,
   qualityLabel,
   upgrading,
   onSeek,
 }: {
-  time: number;
-  duration: number;
+  trackDuration: number;
   loading: boolean;
   qualityLabel: string;
   upgrading?: boolean;
   onSeek: (seconds: number) => void;
 }) {
+  // isolated subscriber: the 4Hz store clock re-renders only this leaf,
+  // not the whole player tree above it
+  const time = useStore((s) => s.time);
+  const storeDuration = useStore((s) => s.duration);
+  const duration = storeDuration || trackDuration || 0;
   return (
     <div className="np-seek-block">
       <SliderCore time={time} duration={duration} onSeek={onSeek} />
@@ -541,8 +651,6 @@ export function Player() {
   const track = useStore((s) => s.queue[s.index]);
   const playing = useStore((s) => s.playing);
   const loading = useStore((s) => s.loading);
-  const time = useStore((s) => s.time);
-  const duration = useStore((s) => s.duration);
   const quality = useStore((s) => s.quality);
   const qualityUpgrading = useStore((s) => s.qualityUpgrading);
   const volume = useStore((s) => s.volume);
@@ -562,6 +670,7 @@ export function Player() {
   const toggleLike = useStore((s) => s.toggleLike);
   const setExpanded = useStore((s) => s.setExpanded);
   const pipOpen = useStore((s) => s.pipOpen);
+  const winMaximized = useWindowMaximized();
   const setPipOpen = useStore((s) => s.setPipOpen);
   const openCollection = useStore((s) => s.openCollection);
   // separate flags: one shared flag used to mount BOTH the mini popover and
@@ -741,21 +850,33 @@ export function Player() {
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    if (!Number.isFinite(duration) || duration <= 0) return;
-    try {
-      navigator.mediaSession.setPositionState({
-        duration,
-        playbackRate: 1,
-        position: Math.min(Math.max(time, 0), duration),
-      });
-    } catch {
-      // some sources report a duration before the stream settles
-    }
-  }, [time, duration]);
+    // subscribe directly (no React re-render) and only report whole-second
+    // changes -- the OS overlay doesn't need four updates a second
+    let lastSecond = -1;
+    const report = () => {
+      const s = useStore.getState();
+      const d = s.duration;
+      if (!Number.isFinite(d) || d <= 0) return;
+      const sec = Math.floor(s.time);
+      if (sec === lastSecond) return;
+      lastSecond = sec;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: d,
+          playbackRate: 1,
+          position: Math.min(Math.max(s.time, 0), d),
+        });
+      } catch {
+        // some sources report a duration before the stream settles
+      }
+    };
+    report();
+    return useStore.subscribe(report);
+  }, []);
 
   if (!track) return null;
 
-  const dur = duration || track.duration || 0;
+  const dur = track.duration || 0;
 
   // PiP is a real destination, not an overlay on the room: the full player
   // leaves the screen first so the card is the only player in view.
@@ -821,7 +942,7 @@ export function Player() {
       >
         {!expanded && !pipOpen && <MiniLyrics />}
         <div className="player-mini-top">
-          {!expanded && !pipOpen && <SmartArt track={track} className="player-mini-art" />}
+          {!expanded && !pipOpen && <SmartArt track={track} className="player-mini-art" variant="mini" />}
           <div className="player-mini-meta">
             <span className="player-mini-title">{track.title}</span>
             {track.author ? <span className="player-mini-author">{track.author}</span> : null}
@@ -830,7 +951,15 @@ export function Player() {
             <SkipBack size={17} fill="currentColor" />
           </NpButton>
           <NpButton label={playing ? 'Pause' : 'Play'} onClick={toggle}>
-            {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+            <motion.span
+              key={playing ? 'pause' : 'play'}
+              className="inline-flex"
+              initial={{ opacity: 0, scale: 0.7, rotate: -14 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+              transition={{ duration: 0.17, ease: 'easeOut' }}
+            >
+              {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+            </motion.span>
           </NpButton>
           <NpButton label="Next" onClick={next}>
             <SkipForward size={17} fill="currentColor" />
@@ -851,11 +980,7 @@ export function Player() {
 
         {/* the bar is the only transport on non-player pages, so it carries the
             real timing readout rather than a decorative fill */}
-        <div className="player-mini-bottom">
-          <span className="player-mini-time">{fmtTime(time)}</span>
-          <SliderCore time={time} duration={dur} onSeek={seek} className="np-seek-mini" />
-          <span className="player-mini-time is-right">-{fmtTime(Math.max(0, dur - time))}</span>
-        </div>
+        <MiniSeekRow trackDuration={dur} onSeek={seek} />
         <AnimatePresence>
           {miniQueueOpen && (
             <motion.div
@@ -887,16 +1012,16 @@ export function Player() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.8, ease: 'easeInOut' }}
+              transition={{ duration: 1.15, ease: 'easeInOut' }}
             >
               {/* Two offset copies of the same blur, drifting against each
                   other. One copy alone is a still photo; the pair keeps
                   folding the record's colours into new shapes. */}
               <div className="np-bg-flow np-bg-flow-a">
-                <SmartArt track={track} className="np-bg-art" />
+                <SmartArt track={track} className="np-bg-art" variant="bg" />
               </div>
               <div className="np-bg-flow np-bg-flow-b">
-                <SmartArt track={track} className="np-bg-art np-bg-art-b" />
+                <SmartArt track={track} className="np-bg-art np-bg-art-b" variant="bg" />
               </div>
             </motion.div>
           </AnimatePresence>
@@ -909,7 +1034,7 @@ export function Player() {
           <div className="np-noise" />
         </div>
 
-        <header className="np-chrome">
+        <header className="np-chrome" onDoubleClick={() => window.wavy.window('maximize')}>
           <button
             type="button"
             className="np-chrome-btn"
@@ -933,11 +1058,11 @@ export function Player() {
             <button
               type="button"
               className="win-btn"
-              aria-label="Maximize"
-              title="Maximize"
+              aria-label={winMaximized ? 'Restore' : 'Maximize'}
+              title={winMaximized ? 'Restore' : 'Maximize'}
               onClick={() => window.wavy.window('maximize')}
             >
-              <Square size={11} />
+              <Icon name={winMaximized ? 'restore' : 'maximize'} size={12} />
             </button>
             <button
               type="button"
@@ -968,7 +1093,7 @@ export function Player() {
                     key={track.videoId}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.5, delay: 0.38, ease: [0.22, 1, 0.36, 1] }}
                   >
                     <div className="np-title-row">
                       <h1 className="np-title" title={track.title}>
@@ -1040,8 +1165,7 @@ export function Player() {
                 </div>
 
                 <SeekBar
-                  time={time}
-                  duration={dur}
+                  trackDuration={dur}
                   loading={loading}
                   qualityLabel={qualityLabel}
                   upgrading={qualityUpgrading}

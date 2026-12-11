@@ -18,6 +18,18 @@ export const PIP_HELLO = 'wavy:pip:hello';
 /** Metadata only; the card never needs the whole queue. */
 export type PipTrack = Pick<Track, 'videoId' | 'title' | 'author' | 'album' | 'thumb' | 'duration'>;
 
+/** Resting corner for the picture-in-picture Dynamic Island. */
+export type PipIslandPosition = 'top-center' | 'top-left' | 'top-right' | 'bottom-center' | 'bottom-right';
+
+/** How the picture-in-picture island behaves: morphs, or stays at one size. */
+export type PipIslandMode = 'dynamic' | 'expanded' | 'compact';
+
+/** Natural size reported by the card renderer so the native window can follow its morph. */
+export interface PipSize {
+  width: number;
+  height: number;
+}
+
 export interface PipSnapshot {
   track: PipTrack | null;
   playing: boolean;
@@ -30,12 +42,16 @@ export interface PipSnapshot {
   lyricsOpen: boolean;
   blur: boolean;
   theme: 'light' | 'dark';
+  /** Applies only inside picture-in-picture; the in-app mini player is unchanged. */
+  pipIslandPosition: PipIslandPosition;
+  pipIslandMode: PipIslandMode;
   /** epoch ms when `time` was sampled, so both clocks agree */
   at: number;
 }
 
 export interface PipOpenOptions {
   pinned: boolean;
+  position?: PipIslandPosition;
 }
 
 export interface PipHello {

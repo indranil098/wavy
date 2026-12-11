@@ -316,10 +316,12 @@ async function basePool(): Promise<MonoEndpoint[]> {
 const HIRES_PCM_BITRATE = 2_116_800;
 /**
  * A pool this size is mostly dead at any moment, and every dead host costs a
- * full timeout. Cap the walk so one track can never stall on the whole list —
- * the breaker opens the failures, so the next track starts further down.
+ * full timeout. The walk is capped, but the searches run concurrently: four
+ * sequential timeouts used to burn the whole upgrade window on hosts that
+ * were never going to answer, while a live host sat tenth in the list.
+ * The breaker opens the failures, so the next track starts further down.
  */
-const MAX_HOSTS_PER_RESOLVE = 4;
+const MAX_HOSTS_PER_RESOLVE = 10;
 
 /** A search hit, normalised across dialects. */
 export interface MonoHit {
@@ -453,6 +455,8 @@ async function probeQuality(
   quality: QualityInfo;
   dead: boolean;
   container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null;
+  /** average file bitrate measured from the real size — the honest kbps */
+  measuredBitrateKbps?: number;
 }> {
   let bitrateBps: number | undefined;
   let dead = false;
@@ -494,6 +498,7 @@ async function probeQuality(
   return {
     dead,
     container,
+    measuredBitrateKbps: bitrateBps ? Math.round(bitrateBps / 1000) : undefined,
     quality: {
       codec: lossless ? 'FLAC' : container === 'mp3' ? 'MP3' : container === 'ogg' ? 'OPUS' : 'AAC',
       sampleRate: (bitrateBps ?? 0) > HIRES_PCM_BITRATE ? 96000 : 44100,
@@ -589,9 +594,17 @@ async function monochromeResolve(
   const query = searchQuery(track);
   let lossy: ResolvedStream | null = null;
 
-  for (const ep of endpoints.slice(0, MAX_HOSTS_PER_RESOLVE)) {
+  // Searches run concurrently: most of the pool is dead at any moment, and
+  // walking it one 6s timeout at a time meant the upgrade search expired
+  // before it ever reached a host that answers. Results are still consumed
+  // in pool order, so registry preference decides between live hosts.
+  const hosts = endpoints.slice(0, MAX_HOSTS_PER_RESOLVE);
+  const foundList = await Promise.all(hosts.map((ep) => searchHost(ep, query)));
+
+  for (let i = 0; i < hosts.length; i++) {
+    const ep = hosts[i];
     const host = hostOf(ep.base);
-    const found = await searchHost(ep, query);
+    const found = foundList[i];
     if (!found) continue;
     const { hits, dialect } = found;
 
@@ -619,7 +632,10 @@ async function monochromeResolve(
     let quality = qualityFromHit(best.hit);
     if (!quality) {
       const probe = await probeQuality(url, best.hit.duration ?? track.duration ?? 0);
-      if (probe.dead) continue;
+      if (probe.dead) {
+        console.log(`[wavy] lossless ${host} [${dialect}] stream dead — next host`);
+        continue;
+      }
       quality = probe.quality;
     } else if (quality.kind === 'lossless') {
       // A lossless claim is the one worth paying a byte read for: the served
@@ -627,7 +643,7 @@ async function monochromeResolve(
       // "FLAC · lossless" over a lossy stream. A probe that cannot answer
       // leaves the claim standing — it is not evidence the stream is dead.
       const probe = await probeQuality(url, best.hit.duration ?? track.duration ?? 0);
-      quality = reconcile(quality, probe.container) ?? quality;
+      quality = reconcile(quality, probe.container, probe.measuredBitrateKbps) ?? quality;
     }
 
     const resolved: ResolvedStream = {
@@ -842,10 +858,16 @@ function addonQuality(reply: Record<string, unknown>): QualityInfo | null {
   // explicit lossless format can say that.
   if (/flac|alac|wav|pcm/.test(codec)) {
     const sr = rate ?? 44100;
+    // A provider's kbps claim can exceed what its own depth/rate could ever
+    // carry (a 6,451k label on a 24/44.1 master) — the PCM ceiling is the
+    // most a FLAC file can honestly average, so never report past it. The
+    // byte probe's measured average replaces even this when it can answer.
+    const ceiling = depth ? flacBitrate(depth, sr) : undefined;
+    const honest = ceiling && bitrate && bitrate > ceiling ? ceiling : bitrate;
     return {
       codec: /alac/.test(codec) ? 'ALAC' : 'FLAC',
       sampleRate: sr,
-      bitrate: bitrate ?? flacBitrate(depth ?? 16, sr),
+      bitrate: honest ?? flacBitrate(depth ?? 16, sr),
       kind: 'lossless'
     };
   }
@@ -891,18 +913,26 @@ const UNPLAYABLE_BODY = /^(text\/|application\/(json|xml|dash\+xml|xhtml\+xml))/
  */
 function reconcile(
   claimed: QualityInfo | null,
-  container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null
+  container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null,
+  measuredBitrateKbps?: number
 ): QualityInfo | null {
   if (!claimed) return null;
   if (!container) return claimed;
   const losslessBytes = container === 'flac' || container === 'wav';
   if (losslessBytes) {
+    // The label's depth×rate×2 is the PCM ceiling, not the file's bitrate:
+    // a 24/44.1 FLAC averages ~900–2,000 kbps, and showing 2,117k (or a
+    // provider's inflated claim) misstates the master that is playing.
+    // When the probe measured the real size, that average is the number.
+    const measured =
+      measuredBitrateKbps && measuredBitrateKbps > 0 ? measuredBitrateKbps : undefined;
     // claimed lossy but the file is FLAC — the file is the better truth
-    if (claimed.kind === 'lossless') return claimed;
+    if (claimed.kind === 'lossless')
+      return measured ? { ...claimed, bitrate: measured } : claimed;
     return {
       codec: container === 'wav' ? 'WAV' : 'FLAC',
       sampleRate: claimed.sampleRate || 44100,
-      bitrate: claimed.bitrate || flacBitrate(16, claimed.sampleRate || 44100),
+      bitrate: measured || claimed.bitrate || flacBitrate(16, claimed.sampleRate || 44100),
       kind: 'lossless'
     };
   }
@@ -929,8 +959,14 @@ function reconcile(
  * add-on's optimistic `codec: "flac"` from tagging a lossy file lossless.
  */
 async function addonStreamProbe(
-  url: string
-): Promise<{ alive: boolean; container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null }> {
+  url: string,
+  durationSec = 0
+): Promise<{
+  alive: boolean;
+  container: 'flac' | 'wav' | 'aac' | 'opus' | 'mp3' | 'ogg' | null;
+  /** average file bitrate from the real size, when the host reports it */
+  measuredBitrateKbps?: number;
+}> {
   try {
     const res = await fetch(url, {
       headers: { Range: 'bytes=0-2047', Accept: 'audio/*,*/*' },
@@ -948,7 +984,13 @@ async function addonStreamProbe(
     const type = (res.headers.get('content-type') ?? '').trim();
     const magic = new Uint8Array(await res.arrayBuffer());
     if (UNPLAYABLE_BODY.test(type)) return { alive: false, container: null };
-    return { alive: true, container: containerFromMagic(magic) };
+    // A ranged answer's total size over the track's duration is the file's
+    // true average bitrate — more honest than the add-on's label claim.
+    const range = res.headers.get('content-range') ?? '';
+    const total = Number(range.split('/')[1] ?? 0);
+    const measuredBitrateKbps =
+      durationSec > 0 && total > 0 ? Math.round((total * 8) / durationSec / 1000) : undefined;
+    return { alive: true, container: containerFromMagic(magic), measuredBitrateKbps };
   } catch {
     return { alive: false, container: null };
   }
@@ -1013,13 +1055,13 @@ export async function addonResolve(
       }
       // A URL the player cannot open must not be cached as this track's stream:
       // let the next add-on, and then the next source, take it.
-      const probe = await addonStreamProbe(url);
+      const probe = await addonStreamProbe(url, hit.duration ?? track.duration ?? 0);
       if (!probe.alive) {
         console.log(`[wavy] addon ${addon.name || hostOf(base)} answered with an unplayable url`);
         continue;
       }
       const claimed = reply ? addonQuality(reply) : null;
-      const quality = reconcile(claimed, probe.container)
+      const quality = reconcile(claimed, probe.container, probe.measuredBitrateKbps)
         ?? (await probeQuality(url, hit.duration ?? track.duration ?? 0)).quality;
       console.log(
         `[wavy] addon ${addon.name || hostOf(base)} conf=${confidence.toFixed(2)} → ${quality.codec} ${quality.bitrate}k${

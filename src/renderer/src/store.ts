@@ -19,6 +19,7 @@ import {
 import { buildDailyFallback, trackToFeedItem } from '../../shared/daily';
 import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
+import type { PipIslandMode, PipIslandPosition } from '../../shared/pip';
 import type { AddonRef } from '../../shared/addons';
 import { DEFAULT_ADDONS } from '../../shared/addons';
 import { AutoDJ, type TransitionMode } from './audio/autodj';
@@ -220,7 +221,19 @@ interface PlayerStore {
     percent?: number;
     mbps?: number;
     message?: string;
+    /** GitHub release body for `next`, shown in the pre-install popup */
+    notes?: string;
+    releaseUrl?: string;
+    releaseDate?: string;
+    /** the actual installer asset on the GitHub release */
+    assetName?: string;
+    assetSize?: number;
+    assetUrl?: string;
   };
+  /** the premium pre-install popup (only ever opens on 'ready') */
+  updaterPopupOpen: boolean;
+  dismissUpdatePopup: () => void;
+  openUpdatePopup: () => void;
   homeFeed: FeedSection[];
   homeState: 'idle' | 'loading' | 'ready';
   /** Daily Discovery: the account's Discover Mix, or the local fallback while it loads. */
@@ -246,6 +259,10 @@ interface PlayerStore {
   addons: AddonRef[];
   /** Mochy rule: animation speed is a user setting (×0.5 – ×2) */
   motionSpeed: number;
+  /** Picture-in-picture Dynamic Island: resting corner of the screen. The in-app mini player always stays at the bottom. */
+  pipIslandPosition: PipIslandPosition;
+  /** PiP Dynamic Island behaviour: morph on hover/click, always big, or always compact */
+  pipIslandMode: PipIslandMode;
   /** Decorative blur (glass, artwork blur-up, dial glow). Off for max scroll smoothness. */
   blurEffects: boolean;
   view: View;
@@ -318,6 +335,8 @@ interface PlayerStore {
   setAddonEnabled: (base: string, enabled: boolean) => void;
   setAddonSetting: (base: string, key: string, value: string) => void;
   setMotionSpeed: (v: number) => void;
+  setPipIslandPosition: (v: PipIslandPosition) => void;
+  setPipIslandMode: (v: PipIslandMode) => void;
   setBlurEffects: (v: boolean) => void;
   play: (queue: Track[], index: number, source?: string | null) => void;
   toggle: () => void;
@@ -754,6 +773,19 @@ export const useStore = create<PlayerStore>((set, get) => ({
   auth: { authed: false, account: null },
   appVersion: '0.0.0',
   updater: { status: 'idle' },
+  updaterPopupOpen: false,
+  dismissUpdatePopup: () => {
+    const next = get().updater.next;
+    if (next) {
+      try {
+        localStorage.setItem('wavy-update-dismissed', next);
+      } catch {
+        /* private mode — the popup just reappears next launch */
+      }
+    }
+    set({ updaterPopupOpen: false });
+  },
+  openUpdatePopup: () => set({ updaterPopupOpen: true }),
   homeFeed: [],
   homeState: 'idle',
   dailyDiscovery: [],
@@ -1280,6 +1312,26 @@ export const useStore = create<PlayerStore>((set, get) => ({
     localStorage.setItem('wavy-blur', v ? '1' : '0');
     set({ blurEffects: v });
   },
+  pipIslandPosition: (() => {
+    // wavy-island-pos was the brief in-app experiment; honour it once so an
+    // existing choice carries over to picture-in-picture.
+    const saved = localStorage.getItem('wavy-pip-island-pos') ?? localStorage.getItem('wavy-island-pos');
+    return saved === 'top-left' || saved === 'top-right' || saved === 'bottom-center' || saved === 'bottom-right'
+      ? saved
+      : 'top-center';
+  })(),
+  setPipIslandPosition: (v) => {
+    localStorage.setItem('wavy-pip-island-pos', v);
+    set({ pipIslandPosition: v });
+  },
+  pipIslandMode: (() => {
+    const saved = localStorage.getItem('wavy-pip-island-mode') ?? localStorage.getItem('wavy-island-mode');
+    return saved === 'expanded' || saved === 'compact' ? saved : 'dynamic';
+  })(),
+  setPipIslandMode: (v) => {
+    localStorage.setItem('wavy-pip-island-mode', v);
+    set({ pipIslandMode: v });
+  },
 
   setLyricsProvider: (p) => {
     localStorage.setItem('wavy-lyrics-provider', p);
@@ -1452,7 +1504,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const request = (pipRequest += 1);
     set({ pipOpen: true });
     void api
-      .pipOpen({ pinned: get().pipPinned })
+      .pipOpen({ pinned: get().pipPinned, position: get().pipIslandPosition })
       .then((opened) => {
         if (request !== pipRequest) return;
         if (!opened) set({ pipOpen: false });
@@ -1671,7 +1723,7 @@ void (async () => {
     // "up to date" (or a check that found nothing) parks the surface back at
     // idle — otherwise the last status would stick for the rest of the session
     if (info.type === 'idle') {
-      useStore.setState({ updater: { status: 'idle' } });
+      useStore.setState({ updater: { status: 'idle' }, updaterPopupOpen: false });
       return;
     }
     const status =
@@ -1684,15 +1736,42 @@ void (async () => {
             : info.type === 'ready'
               ? 'ready'
               : 'error';
+    // merge onto the previous updater state: download-progress ticks must
+    // not wipe the release notes/asset the available events already carried
+    const prev = useStore.getState().updater;
+    const sameVersion = info.type === 'ready' || info.type === 'available' ? prev.next === info.next : true;
+    const carried = sameVersion ? prev : undefined;
     const patch: PlayerStore['updater'] =
       info.type === 'downloading'
-        ? { status, percent: info.percent, mbps: info.mbps }
+        ? { ...carried, status, percent: info.percent, mbps: info.mbps }
         : info.type === 'ready' || info.type === 'available'
-          ? { status, next: info.next }
+          ? {
+              ...carried,
+              status,
+              next: info.next,
+              notes: info.release?.notes ?? carried?.notes,
+              releaseUrl: info.release?.releaseUrl ?? carried?.releaseUrl,
+              releaseDate: info.release?.releaseDate ?? carried?.releaseDate,
+              assetName: info.release?.assetName ?? carried?.assetName,
+              assetSize: info.release?.assetSize ?? carried?.assetSize,
+              assetUrl: info.release?.assetUrl ?? carried?.assetUrl
+            }
           : info.type === 'error'
-            ? { status, message: info.message }
-            : { status };
+            ? { ...carried, status, message: info.message }
+            : { ...carried, status };
     useStore.setState({ updater: patch });
+    // the popup's one and only trigger: the download is complete and the
+    // update is sitting here ready to install — unless the user already
+    // said "later" for this exact version
+    if (info.type === 'ready') {
+      let dismissed: string | null = null;
+      try {
+        dismissed = localStorage.getItem('wavy-update-dismissed');
+      } catch {
+        /* ignore */
+      }
+      useStore.setState({ updaterPopupOpen: dismissed !== info.next });
+    }
   });
 
   void fetchHomeFeed();
@@ -1735,17 +1814,22 @@ let swapInFlight: string | null = null;
  * position, and only takes over once it can actually play. Until then the old
  * stream keeps running, and if the new one never arrives nothing is lost.
  */
-function swapSource(videoId: string): void {
+/**
+ * Returns true when a deck swap actually started. `onSettled` hears the
+ * verdict: true only when the cut landed and the new stream is the one
+ * playing — the quality chip must not claim a swap that was abandoned.
+ */
+function swapSource(videoId: string, onSettled?: (ok: boolean) => void): boolean {
   const state = useStore.getState();
-  if (state.queue[state.index]?.videoId !== videoId) return;
+  if (state.queue[state.index]?.videoId !== videoId) return false;
   const el = audio;
   // load() has not pointed the element at this track yet: the assignment below
   // it will read the upgraded cache entry, so taking the element over now would
   // only abort its pending play() and leave the track stopped
-  if (!el.currentSrc.includes(videoId)) return;
+  if (!el.currentSrc.includes(videoId)) return false;
   // a blend owns both decks — don't rip the incoming deck out from under it
-  if (autodjRef?.mixing || autodjRef?.holdOn) return;
-  if (swapInFlight) return;
+  if (autodjRef?.mixing || autodjRef?.holdOn) return false;
+  if (swapInFlight) return false;
 
   const incoming = backDeck().el;
   // loading counts as intent: a swap that lands between load()'s src assignment
@@ -1765,6 +1849,7 @@ function swapSource(videoId: string): void {
     if (settled) return;
     settled = true;
     cleanup();
+    onSettled?.(false);
     console.warn(`[wavy] upgrade swap did not start — keeping the current stream (${videoId})`);
     incoming.pause();
     incoming.removeAttribute('src');
@@ -1779,6 +1864,7 @@ function swapSource(videoId: string): void {
     const s = useStore.getState();
     // the user moved on, or a blend started while the file was opening
     if (s.queue[s.index]?.videoId !== videoId || autodjRef?.mixing) {
+      onSettled?.(false);
       incoming.pause();
       return;
     }
@@ -1797,6 +1883,7 @@ function swapSource(videoId: string): void {
     el.pause();
     if (playing) void incoming.play().catch(() => {});
     useStore.setState({ time: at, duration: incoming.duration || s.duration });
+    onSettled?.(true);
   }
 
   function seekAndCut(): void {
@@ -1824,6 +1911,33 @@ function swapSource(videoId: string): void {
   // a distinct URL, or Chromium serves the bytes it already has for the id
   incoming.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
   incoming.load();
+  return true;
+}
+
+/**
+ * Reload the front deck in place at the current position. Used when an
+ * upgrade lands but no deck swap can run (a blend owns both decks, or a
+ * swap is already in flight): the cache-busting URL makes the protocol
+ * handler serve the upgraded stream, so label and audio move together.
+ */
+function reloadFrontAtPosition(videoId: string): void {
+  const el = audio;
+  const at = el.currentTime;
+  const wasPlaying = !el.paused;
+  const onCan = (): void => {
+    el.removeEventListener('canplay', onCan);
+    if (useStore.getState().queue[useStore.getState().index]?.videoId !== videoId) return;
+    try {
+      if (Number.isFinite(el.duration) && at < el.duration && Math.abs(el.currentTime - at) > 0.5)
+        el.currentTime = at;
+    } catch {
+      /* nothing buffered to seek in yet */
+    }
+    if (wasPlaying) void el.play().catch(() => undefined);
+  };
+  el.addEventListener('canplay', onCan);
+  el.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
+  el.load();
 }
 
 // The main process may reroute a dead source mid-play — keep the quality chip
@@ -1845,14 +1959,54 @@ window.wavy.onQuality?.(({ videoId, quality, rerouted, upgraded, upgrading }) =>
   }
 
   const patch: Partial<PlayerStore> = {};
-  if (quality) patch.quality = quality;
-  if (rerouted && audio.src) {
-    audio.currentTime = 0;
-    patch.time = 0;
-  }
-  if (upgraded) {
+  // The chip must describe the audio that is actually playing. A deck swap
+  // is only a promise until the incoming deck can play: committing the
+  // upgraded label up front left "FLAC · lossless" showing over the
+  // JioSaavn/YouTube stream whenever the swap was abandoned. Quality now
+  // commits when the cut lands — and only then.
+  const commitOnSettle = (wasReroute: boolean) => (ok: boolean): void => {
     settleUpgrade();
-    if (audio.src) swapSource(videoId);
+    const now = useStore.getState();
+    if (now.queue[now.index]?.videoId !== videoId) return;
+    if (ok) {
+      if (quality) useStore.setState({ quality });
+      return;
+    }
+    if (wasReroute && audio.src) {
+      // the replacement never opened: restart on the front deck, whose next
+      // request re-enters the protocol handler and gets the new source
+      audio.currentTime = 0;
+      useStore.setState({ time: 0, ...(quality ? { quality } : {}) });
+    }
+  };
+
+  if (rerouted && audio.src) {
+    // Deck-swap to the replacement source AT THE SAME POSITION — resetting
+    // to 0:00 here was the audible loop: every reroute restarted the song,
+    // and a flaky source chain rerouted again a few seconds later.
+    // The 0:00 fallback remains only when a swap can't run (mid-blend or a
+    // swap already in flight), where restarting beats playing garbage from
+    // a byte offset that belongs to a different file.
+    if (!swapSource(videoId, commitOnSettle(true))) {
+      audio.currentTime = 0;
+      patch.time = 0;
+      if (quality) patch.quality = quality;
+    }
+  } else if (upgraded) {
+    if (audio.src && swapSource(videoId, commitOnSettle(false))) {
+      // quality commits only if the cut lands (see commitOnSettle)
+    } else {
+      if (quality) patch.quality = quality;
+      settleUpgrade();
+      // The front deck is pointed at this track already (so load()'s own
+      // assignment is not about to pick the upgraded cache up) but no swap
+      // can run — reload in place so the label and the audio stay together.
+      // When the deck is not pointed at the track yet, load()'s pending
+      // assignment reads the upgraded cache itself.
+      if (audio.src && audio.currentSrc.includes(videoId)) reloadFrontAtPosition(videoId);
+    }
+  } else if (quality) {
+    patch.quality = quality;
   }
   useStore.setState(patch);
 });

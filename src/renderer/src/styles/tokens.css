@@ -20,8 +20,8 @@
 
   /* text */
   --text: #ffffff;
-  --text-dim: rgba(255, 255, 255, 0.94);
-  --text-faint: rgba(255, 255, 255, 0.9);
+  --text-dim: rgba(255, 255, 255, 0.8);
+  --text-faint: rgba(255, 255, 255, 0.6);
 
   /* accent — one fixed neutral, never sampled from artwork */
   --accent: #ffffff;
