@@ -54,7 +54,13 @@ jobs:
   # Wavy Terminal ships as release zips (wavy-terminal-<ver>-win-x64.zip and
   # -linux-x64.zip, yt-dlp bundled inside). The terminal app's own updater and
   # the download page point at these assets; install.ps1/install.sh fetch them.
+  # Runs after the desktop build on purpose: electron-builder creates the
+  # draft release during its publish, and the tag lookup cannot see drafts —
+  # uploading by tag raced the build and died with "release not found".
+  # The upload below resolves the draft by listing releases, then posts the
+  # assets straight to uploads.github.com.
   terminal:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -78,9 +84,20 @@ jobs:
 
       - name: Upload terminal package to the GitHub Release
         shell: bash
-        run: gh release upload "${{ github.ref_name }}" release-dist/* --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ID=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[]|select(.tag_name==\"$TAG\")]|first|.id")
+          if [ -z "$ID" ] || [ "$ID" = "null" ]; then echo "no release for $TAG"; exit 1; fi
+          for f in release-dist/*; do
+            case "$f" in *.sha256) CT="text/plain";; *) CT="application/zip";; esac
+            # clobber: drop a same-name asset from an earlier attempt first
+            OLD=$(gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --jq "[.[]|select(.name==\"$(basename "$f")\")]|first|.id")
+            if [ -n "$OLD" ] && [ "$OLD" != "null" ]; then gh api -X DELETE "repos/$GH_REPO/releases/assets/$OLD"; fi
+            gh api -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$ID/assets?name=$(basename "$f")" -H "Content-Type: $CT" --input "$f" --jq '.name'
+          done
 
   # electron-updater never sees a draft release, so a channel left in draft is a
   # channel that silently serves nothing. Flip it live only once every platform
