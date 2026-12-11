@@ -14,6 +14,13 @@ import {
 } from '../shared/pip';
 import type { PipAction, PipHello, PipOpenOptions, PipSize, PipSnapshot } from '../shared/pip';
 import type { AddonRef } from '../shared/addons';
+import type {
+  DiscordAuthStatus,
+  DiscordConfig,
+  DiscordJoinRequest,
+  DiscordStatus,
+  PresenceSnapshot
+} from '../shared/presence';
 const { contextBridge, ipcRenderer } = electronRenderer;
 
 contextBridge.exposeInMainWorld('wavy', {
@@ -65,7 +72,13 @@ contextBridge.exposeInMainWorld('wavy', {
       likes?: Record<string, boolean>;
       likedTracks?: Track[];
       session?: { queue: Track[]; index: number } | null;
-      settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
+      settings?: {
+        streamSource?: string;
+        losslessBase?: string;
+        addons?: AddonRef[];
+        discordPresence?: boolean;
+        discordClientId?: string;
+      };
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
   addonProbe: (address: string) => ipcRenderer.invoke('wavy:addon:probe', address),
@@ -99,6 +112,37 @@ contextBridge.exposeInMainWorld('wavy', {
   },
   /** tell the taskbar buttons whether to draw play or pause */
   reportMediaState: (playing: boolean) => ipcRenderer.send('wavy:media-state', playing),
+  /** Discord Rich Presence: playback reports (main forwards to the local Discord client) */
+  presence: (snapshot: PresenceSnapshot | null) => ipcRenderer.send('wavy:presence', snapshot),
+  discordSet: (cfg: DiscordConfig) => ipcRenderer.send('wavy:discord-set', cfg),
+  discordStatusGet: () => ipcRenderer.invoke('wavy:discord-status-get') as Promise<DiscordStatus>,
+  onDiscordStatus: (cb: (status: DiscordStatus) => void) => {
+    const handler = (_e: unknown, status: DiscordStatus) => cb(status);
+    ipcRenderer.on('wavy:discord-status', handler);
+    return () => ipcRenderer.removeListener('wavy:discord-status', handler);
+  },
+  /** Discord account linking (OAuth over the RPC pipe) */
+  discordSignIn: (clientId?: string) => ipcRenderer.send('wavy:discord-signin', { clientId }),
+  discordSignOut: () => ipcRenderer.send('wavy:discord-signout'),
+  discordAuthGet: () =>
+    ipcRenderer.invoke('wavy:discord-auth-get') as Promise<DiscordAuthStatus>,
+  onDiscordAuth: (cb: (status: DiscordAuthStatus) => void) => {
+    const handler = (_e: unknown, status: DiscordAuthStatus) => cb(status);
+    ipcRenderer.on('wavy:discord-auth', handler);
+    return () => ipcRenderer.removeListener('wavy:discord-auth', handler);
+  },
+  onDiscordJoinRequest: (cb: (request: DiscordJoinRequest) => void) => {
+    const handler = (_e: unknown, request: DiscordJoinRequest) => cb(request);
+    ipcRenderer.on('wavy:discord-join-request', handler);
+    return () => ipcRenderer.removeListener('wavy:discord-join-request', handler);
+  },
+  onDiscordJoin: (cb: (join: { secret: string }) => void) => {
+    const handler = (_e: unknown, join: { secret: string }) => cb(join);
+    ipcRenderer.on('wavy:discord-join', handler);
+    return () => ipcRenderer.removeListener('wavy:discord-join', handler);
+  },
+  discordJoinReply: (userId: string, accept: boolean) =>
+    ipcRenderer.send('wavy:discord-join-reply', { userId, accept }),
   /** the name Windows shows for the window: the song that is playing */
   setNowPlaying: (info: { title: string; author?: string } | null) => ipcRenderer.send('wavy:now-playing', info),
   appVersion: () => ipcRenderer.invoke('wavy:app:version'),

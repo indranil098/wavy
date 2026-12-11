@@ -11,6 +11,7 @@ import { getStream, streamCache } from './providers/youtube';
 import { rerouteOnFailure } from './resolver';
 import { initAuth } from './providers/auth';
 import { flushLibrary } from './library';
+import { initDiscordRpc, registerDiscordIpc, shutdownDiscordRpc } from './discordRpc';
 import { shutdownAnalysis } from './analysis/analyzer';
 import { getMime, setMime, invalidateMime } from './mimeCache';
 import { installFetchLimits } from './net';
@@ -316,6 +317,8 @@ app.whenReady().then(() => {
   initAuth();
   registerIpc();
   registerPipIpc();
+  registerDiscordIpc();
+  initDiscordRpc();
 
   protocol.handle('wavy-stream', async (req) => {
     const videoId = new URL(req.url).pathname.replace(/^\//, '');
@@ -519,6 +522,7 @@ app.on('will-quit', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   preparePipQuit();
+  shutdownDiscordRpc();
   flushLibrary();
 });
 

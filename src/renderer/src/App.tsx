@@ -14,6 +14,7 @@ import { Player } from './components/Player';
 import { PipBridge } from './components/PipBridge';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { UpdatePopup } from './components/UpdatePopup';
+import { DiscordJoinPrompt } from './components/DiscordJoinPrompt';
 import { ListenTogether } from './components/ListenTogether';
 import { useRoom } from './room/engine';
 import { ContextMenuHost } from './components/ContextMenu';
@@ -266,6 +267,7 @@ export default function App() {
           <ListenTogether />
           <ShortcutSheet />
           <UpdatePopup />
+          <DiscordJoinPrompt />
           <ContextMenuHost />
           <AddToPlaylist />
         </ErrorBoundary>

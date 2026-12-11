@@ -23,6 +23,13 @@ const SETTINGS_SECTIONS = [
     blurb: 'How Wavy moves, and how much glass sits over the artwork.',
   },
   {
+    id: 'connections',
+    label: 'Connections',
+    icon: 'link',
+    group: 'General',
+    blurb: 'Discord Rich Presence — show what is playing on your Discord profile.',
+  },
+  {
     id: 'output',
     label: 'Audio output',
     icon: 'volume',
@@ -99,6 +106,27 @@ export function Settings() {
   const setPipIslandMode = useStore((s) => s.setPipIslandMode);
   const pipPinned = useStore((s) => s.pipPinned);
   const setPipPinned = useStore((s) => s.setPipPinned);
+  const discordPresence = useStore((s) => s.discordPresence);
+  const setDiscordPresence = useStore((s) => s.setDiscordPresence);
+  const discordStatus = useStore((s) => s.discordStatus);
+  const discordStatusDetail = useStore((s) => s.discordStatusDetail);
+  const discordAuth = useStore((s) => s.discordAuth);
+  const discordUsername = useStore((s) => s.discordUsername);
+  const discordBuiltInSecret = useStore((s) => s.discordBuiltInSecret);
+  const discordAuthDetail = useStore((s) => s.discordAuthDetail);
+  const signInDiscord = useStore((s) => s.signInDiscord);
+  const signOutDiscord = useStore((s) => s.signOutDiscord);
+  const discordStatusText = !discordPresence
+    ? 'Off — friends see nothing. Discord desktop must be running while you listen.'
+    : discordStatus === 'connected'
+      ? 'Connected — your Discord profile shows what is playing.'
+      : discordStatus === 'connecting'
+        ? 'Looking for Discord…'
+        : discordStatus === 'not-found'
+          ? 'Discord desktop not detected yet. Open Discord and Wavy connects on its own.'
+          : discordStatus === 'error'
+            ? discordStatusDetail || 'Could not connect to Discord.'
+            : '…';
   // the real version, so the About line never goes stale again
   const appVersion = useStore((s) => s.appVersion);
   const transitionMode = useStore((s) => s.transitionMode);
@@ -689,6 +717,69 @@ export function Settings() {
                     supplies its own official lyrics.
                   </small>
                 </div>
+              </>
+            )}
+
+            {section === 'connections' && (
+              <>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>Discord Rich Presence</span>
+                    <small>{discordStatusText}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="settings-toggle"
+                    role="switch"
+                    aria-checked={discordPresence}
+                    aria-label="Discord Rich Presence"
+                    onClick={() => setDiscordPresence(!discordPresence)}
+                  >
+                    <span className={discordPresence ? 'switch is-on' : 'switch'} aria-hidden="true">
+                      <i />
+                    </span>
+                  </button>
+                </div>
+                {discordBuiltInSecret && (
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>
+                      {discordAuth === 'signed-in'
+                        ? `Signed in as @${discordUsername || '…'}`
+                        : discordAuth === 'signing-in'
+                          ? 'Approve Wavy in Discord…'
+                          : 'Discord account'}
+                    </span>
+                    <small>
+                      {discordAuth === 'signed-in'
+                        ? 'Friends can click Join on your presence to land in your room or on the current track. Join requests appear here in Wavy for you to approve.'
+                        : discordAuth === 'error'
+                          ? discordAuthDetail || 'Sign-in failed.'
+                          : 'Optional link-up: Discord shows its own approval popup, and friends can then join your session straight from your profile.'}
+                    </small>
+                  </div>
+                  {discordAuth === 'signed-in' ? (
+                    <button type="button" className="ghost-btn" onClick={signOutDiscord}>
+                      Sign out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      disabled={discordAuth === 'signing-in'}
+                      onClick={signInDiscord}
+                    >
+                      {discordAuth === 'signing-in' ? 'Waiting…' : 'Sign in with Discord'}
+                    </button>
+                  )}
+                </div>
+                )}
+                <p className="settings-fineprint">
+                  Also turn on “Display current activity as a status message” in Discord (User Settings → Activity
+                  Privacy), or Discord hides presence from everyone. Pausing shows a paused badge and hides the
+                  progress bar; stopping the music clears your status. Presence goes only to your own Discord
+                  client on this PC — nothing is uploaded anywhere.
+                </p>
               </>
             )}
 

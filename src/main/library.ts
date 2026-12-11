@@ -20,7 +20,15 @@ export interface LibraryData {
   /** last queue + index for session restore */
   session: { queue: Track[]; index: number } | null;
   /** app settings persisted here so they follow the library file */
-  settings: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
+  settings: {
+    streamSource?: string;
+    losslessBase?: string;
+    addons?: AddonRef[];
+    /** Discord Rich Presence on/off (Settings → Connections) */
+    discordPresence?: boolean;
+    /** the user's own Discord application id, when they supplied one */
+    discordClientId?: string;
+  };
   /**
    * Music-video id → the catalogue release Liked Music shows in its place.
    *
@@ -44,6 +52,13 @@ const EMPTY: LibraryData = {
   audioMisses: {},
   audioVersionsV: AUDIO_CACHE_VERSION
 };
+
+/** A Discord application id is digits only; anything else is not an id. */
+export function sanitiseDiscordClientId(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+  const trimmed = input.trim().slice(0, 40);
+  return trimmed || undefined;
+}
 
 /**
  * Add-ons are user-editable data, so a hand-edited or half-written list must
@@ -148,7 +163,9 @@ export function loadLibrary(): LibraryData {
     const settings: LibraryData['settings'] =
       parsed.settings && typeof parsed.settings === 'object' ? {
         ...parsed.settings,
-        addons: sanitiseAddons(parsed.settings.addons)
+        addons: sanitiseAddons(parsed.settings.addons),
+        discordPresence: parsed.settings.discordPresence === true,
+        discordClientId: sanitiseDiscordClientId(parsed.settings.discordClientId)
       } : { addons: sanitiseAddons(undefined) };
     data = {
       recents,
@@ -181,6 +198,10 @@ export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
     data.settings = { ...data.settings, ...patch.settings };
     // the renderer sends the whole list; keep only entries that can be fetched
     if ('addons' in patch.settings) data.settings.addons = sanitiseAddons(patch.settings.addons);
+    if ('discordPresence' in patch.settings)
+      data.settings.discordPresence = patch.settings.discordPresence === true;
+    if ('discordClientId' in patch.settings)
+      data.settings.discordClientId = sanitiseDiscordClientId(patch.settings.discordClientId);
   }
   if (patch.session !== undefined) {
     data.session = patch.session?.queue?.length

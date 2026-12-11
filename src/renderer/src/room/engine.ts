@@ -16,6 +16,7 @@ import type { TransitionMode } from '../audio/autodj';
 import { audio, backDeck } from '../audio/decks';
 import { setRoomGate, setRoomSourceLock, useStore, type PlaybackIntent } from '../store';
 import { formatRoomCode, generateRoomCode, isRoomCode, normalizeRoomCode, roomPassword } from './code';
+import { setRoomPresence } from '../presenceBridge';
 import { clockOffset, clockRtt, pushSample, toLocal, type PingSample } from './clock';
 import { driftCorrection, electHost, expectedPosition, joinSeekTarget } from './playhead';
 import {
@@ -894,6 +895,27 @@ export const useRoom = create<RoomUiStore>()((set, get) => ({
     }
   },
 }));
+
+/* Discord Rich Presence mirrors: keep the bridge (read by the store's
+ * presence reporter) in sync with the room, and honour “Join” clicks from a
+ * friend's Discord profile by opening the same room or track here. */
+useRoom.subscribe((s) => {
+  setRoomPresence({
+    code: s.code,
+    live: s.phase === 'live',
+    members: s.members.length
+  });
+});
+
+(globalThis as { wavy?: Window['wavy'] }).wavy?.onDiscordJoin?.(({ secret }) => {
+  if (secret.startsWith('wavy-room:')) {
+    const code = normalizeRoomCode(secret.slice('wavy-room:'.length));
+    if (code) void useRoom.getState().join(code);
+  } else if (secret.startsWith('wavy-track:')) {
+    const videoId = secret.slice('wavy-track:'.length).trim();
+    if (videoId) useStore.getState().play([{ videoId, title: '', author: '' }], 0);
+  }
+});
 
 /* A host that closes the window has no goodbye to send; a guest notices the
  * user disappearing and the election timer above takes it from there. */

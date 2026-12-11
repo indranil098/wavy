@@ -21,6 +21,8 @@ import { mergeLikes } from './queue/mergeLikes';
 import type { AuthAccount } from '../../shared/account';
 import type { PipIslandMode, PipIslandPosition } from '../../shared/pip';
 import type { AddonRef } from '../../shared/addons';
+import type { DiscordAuthKind, DiscordJoinRequest, DiscordStatusKind } from '../../shared/presence';
+import { roomPresence } from './presenceBridge';
 import { DEFAULT_ADDONS } from '../../shared/addons';
 import { AutoDJ, type TransitionMode } from './audio/autodj';
 import { audio, backDeck, decks, flipFront, isFront, restoreFrontMix, resumeAudio, setUserVolume } from './audio/decks';
@@ -257,6 +259,20 @@ interface PlayerStore {
   losslessBase: string;
   /** community add-ons, in the order they are asked */
   addons: AddonRef[];
+  /** Discord Rich Presence (Settings → Connections) */
+  discordPresence: boolean;
+  /** the user's own Discord application id; empty = Wavy's built-in */
+  discordClientId: string;
+  discordStatus: DiscordStatusKind;
+  discordStatusDetail: string;
+  /** Discord account link (sign-in) state, separate from the connection status above */
+  discordAuth: DiscordAuthKind;
+  discordUsername: string;
+  /** this build carries Wavy's built-in application secret, so sign-in is offered */
+  discordBuiltInSecret: boolean;
+  discordAuthDetail: string;
+  /** a friend asked to join from Discord; answered via replyDiscordJoin */
+  discordJoinRequest: DiscordJoinRequest | null;
   /** Mochy rule: animation speed is a user setting (×0.5 – ×2) */
   motionSpeed: number;
   /** Picture-in-picture Dynamic Island: resting corner of the screen. The in-app mini player always stays at the bottom. */
@@ -329,6 +345,11 @@ interface PlayerStore {
   setStreamSource: (s: string) => void;
   /** your own lossless instance, used ahead of the shared pool */
   setLosslessBase: (url: string) => void;
+  setDiscordPresence: (v: boolean) => void;
+  setDiscordClientId: (id: string, apply?: boolean) => void;
+  signInDiscord: () => void;
+  signOutDiscord: () => void;
+  replyDiscordJoin: (accept: boolean) => void;
   /** vet and install a pasted manifest; resolves with the reason when it fails */
   addAddon: (address: string) => Promise<string | null>;
   removeAddon: (base: string) => void;
@@ -804,6 +825,15 @@ export const useStore = create<PlayerStore>((set, get) => ({
   streamSource: 'auto',
   losslessBase: '',
   addons: DEFAULT_ADDONS,
+  discordPresence: false,
+  discordClientId: '',
+  discordStatus: 'disabled',
+  discordStatusDetail: '',
+  discordAuth: 'signed-out',
+  discordUsername: '',
+  discordBuiltInSecret: false,
+  discordAuthDetail: '',
+  discordJoinRequest: null,
   motionSpeed: (() => {
     const v = Number(localStorage.getItem('wavy-speed') ?? '1');
     return v >= 0.5 && v <= 2 ? v : 1;
@@ -1259,6 +1289,36 @@ export const useStore = create<PlayerStore>((set, get) => ({
     void window.wavy.libraryPatch({ settings: { losslessBase: url.trim() } });
   },
 
+  setDiscordPresence: (v) => {
+    set({ discordPresence: v });
+    void window.wavy.libraryPatch({ settings: { discordPresence: v } });
+    window.wavy.discordSet?.({ enabled: v, clientId: useStore.getState().discordClientId });
+  },
+
+  setDiscordClientId: (id, apply = false) => {
+    set({ discordClientId: id });
+    void window.wavy.libraryPatch({ settings: { discordClientId: id.trim() } });
+    if (apply && useStore.getState().discordPresence) {
+      window.wavy.discordSet?.({ enabled: true, clientId: id.trim() });
+    }
+  },
+
+  signInDiscord: () => {
+    set({ discordPresence: true, discordAuth: 'signing-in', discordAuthDetail: '' });
+    void window.wavy.libraryPatch({ settings: { discordPresence: true } });
+    window.wavy.discordSignIn?.(useStore.getState().discordClientId);
+  },
+
+  signOutDiscord: () => {
+    window.wavy.discordSignOut?.();
+  },
+
+  replyDiscordJoin: (accept) => {
+    const request = useStore.getState().discordJoinRequest;
+    set({ discordJoinRequest: null });
+    if (request) window.wavy.discordJoinReply?.(request.userId, accept);
+  },
+
   addAddon: async (address) => {
     const probe = await window.wavy.addonProbe(address).catch(() => null);
     if (!probe?.ok || !probe.addon) return probe?.error ?? 'That add-on could not be reached.';
@@ -1665,6 +1725,8 @@ void (async () => {
     if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
     if (lib.settings?.losslessBase) state.losslessBase = lib.settings.losslessBase;
     if (Array.isArray(lib.settings?.addons)) state.addons = lib.settings.addons;
+    if (lib.settings?.discordPresence != null) state.discordPresence = lib.settings.discordPresence === true;
+    if (lib.settings?.discordClientId) state.discordClientId = lib.settings.discordClientId;
     if (lib.session?.queue?.length) {
       state.queue = lib.session.queue;
       state.index = Math.min(lib.session.index ?? 0, lib.session.queue.length - 1);
@@ -1938,6 +2000,81 @@ function reloadFrontAtPosition(videoId: string): void {
   el.addEventListener('canplay', onCan);
   el.src = `wavy-stream://s/${videoId}?u=${Date.now()}`;
   el.load();
+}
+
+// Discord Rich Presence: report playback to main (which forwards to the
+// user's own Discord desktop). Identity changes send immediately; a seek
+// (>=10s jump vs what was last sent) or 30s of silence re-sends so the
+// profile progress bar stays honest without spamming the IPC socket.
+window.wavy.onDiscordStatus?.((st) => {
+  useStore.setState({ discordStatus: st.status, discordStatusDetail: st.detail ?? '' });
+});
+void window
+  .wavy.discordStatusGet?.()
+  .then((st) => {
+    if (st) useStore.setState({ discordStatus: st.status, discordStatusDetail: st.detail ?? '' });
+  })
+  .catch(() => {});
+void window
+  .wavy.discordAuthGet?.()
+  .then((st) => {
+    if (st) {
+      useStore.setState({
+        discordAuth: st.auth,
+        discordUsername: st.username ?? '',
+        discordBuiltInSecret: st.builtInSecret === true,
+        discordAuthDetail: st.detail ?? ''
+      });
+    }
+  })
+  .catch(() => {});
+window.wavy.onDiscordAuth?.((st) => {
+  useStore.setState({
+    discordAuth: st.auth,
+    discordUsername: st.username ?? '',
+    discordBuiltInSecret: st.builtInSecret === true,
+    discordAuthDetail: st.detail ?? ''
+  });
+});
+window.wavy.onDiscordJoinRequest?.((request) => {
+  useStore.setState({ discordJoinRequest: request });
+});
+{
+  let presenceKey = '';
+  let presenceSentAt = 0;
+  let presencePos = -1;
+  useStore.subscribe((s) => {
+    const track = s.queue[s.index];
+    if (!s.discordPresence || !track) {
+      if (presenceKey) {
+        presenceKey = '';
+        window.wavy.presence?.(null);
+      }
+      return;
+    }
+    const duration = s.duration > 0 ? s.duration : track.duration ?? 0;
+    const position = Math.max(0, s.time || 0);
+    const identity = `${track.videoId}|${s.playing ? 1 : 0}|${Math.round(duration)}|${roomPresence.live ? roomPresence.code : ''}|${roomPresence.live ? roomPresence.members : 0}`;
+    const now = Date.now();
+    const jumped = Math.abs(position - presencePos) >= 10;
+    const stale = now - presenceSentAt >= 30_000;
+    if (identity === presenceKey && !jumped && !stale) return;
+    presenceKey = identity;
+    presenceSentAt = now;
+    presencePos = position;
+    window.wavy.presence?.({
+      videoId: track.videoId,
+      title: track.title ?? '',
+      artist: track.author ?? '',
+      album: track.album,
+      artwork: track.thumb ?? null,
+      playing: s.playing,
+      position,
+      duration,
+      roomCode: roomPresence.live ? roomPresence.code : undefined,
+      roomMembers: roomPresence.live ? roomPresence.members : undefined
+    });
+  });
 }
 
 // The main process may reroute a dead source mid-play — keep the quality chip

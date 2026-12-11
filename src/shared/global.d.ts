@@ -5,6 +5,13 @@ import type { UpdaterEvent } from '../main/updater';
 import type { PipAction, PipHello, PipOpenOptions, PipSize, PipSnapshot } from './pip';
 import type { AddonProbe, AddonRef } from './addons';
 import type { AtmosStatus } from './atmos';
+import type {
+  DiscordAuthStatus,
+  DiscordConfig,
+  DiscordJoinRequest,
+  DiscordStatus,
+  PresenceSnapshot
+} from './presence';
 
 interface SearchItemShape {
   id: string;
@@ -139,14 +146,26 @@ declare global {
         likes: Record<string, boolean>;
         likedTracks: Track[];
         session: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
-      }>;
+        settings?: {
+          streamSource?: string;
+          losslessBase?: string;
+          addons?: AddonRef[];
+          discordPresence?: boolean;
+          discordClientId?: string;
+        };
+      }>; 
       libraryPatch(patch: {
         recents?: Track[];
         likes?: Record<string, boolean>;
         likedTracks?: Track[];
         session?: { queue: Track[]; index: number } | null;
-        settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] };
+        settings?: {
+          streamSource?: string;
+          losslessBase?: string;
+          addons?: AddonRef[];
+          discordPresence?: boolean;
+          discordClientId?: string;
+        };
       }): Promise<unknown>;
       /** vet a pasted manifest; resolves with an error sentence when it cannot be installed */
       addonProbe(address: string): Promise<AddonProbe>;
@@ -163,6 +182,18 @@ declare global {
           upgrading?: 'addon' | 'monochrome' | 'jiosaavn';
         }) => void
       ): void;
+      /** Discord Rich Presence (local IPC to the user's Discord desktop) */
+      presence(snapshot: PresenceSnapshot | null): void;
+      discordSet(cfg: DiscordConfig): void;
+      discordStatusGet(): Promise<DiscordStatus>;
+      onDiscordStatus(cb: (status: DiscordStatus) => void): () => void;
+      discordSignIn(clientId?: string): void;
+      discordSignOut(): void;
+      discordAuthGet(): Promise<DiscordAuthStatus>;
+      onDiscordAuth(cb: (status: DiscordAuthStatus) => void): () => void;
+      onDiscordJoinRequest(cb: (request: DiscordJoinRequest) => void): () => void;
+      onDiscordJoin(cb: (join: { secret: string }) => void): () => void;
+      discordJoinReply(userId: string, accept: boolean): void;
       appVersion(): Promise<string>;
       updaterCheck(): Promise<{ skipped: boolean }>;
       updaterInstall(): void;
