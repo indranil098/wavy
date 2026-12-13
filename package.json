@@ -56,8 +56,5 @@
     "typescript": "^5.8.0",
     "vite": "^7.0.0",
     "vitest": "^5.1.2"
-  },
-  "overrides": {
-    "tar": "^8.1.8"
   }
 }
