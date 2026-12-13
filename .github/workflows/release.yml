@@ -46,7 +46,14 @@ jobs:
         run: npm run build
 
       - name: Package + publish to GitHub Releases
-        run: npx electron-builder --publish always
+        shell: bash
+        # electron-builder 26 reads an empty CSC_LINK as a certificate path
+        # ("<project> not a file") on macOS, so drop any unset secret first.
+        run: |
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then unset "$v"; fi
+          done
+          npx electron-builder --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Signing is wired but opt-in via repo secrets: set MAC_CSC_LINK /
