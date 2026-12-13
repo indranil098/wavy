@@ -19,7 +19,7 @@
     "terminal": "node terminal/wavy-tui.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@radix-ui/react-slider": "^1.6.1",
     "bgutils-js": "^4.0.3",
