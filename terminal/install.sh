@@ -18,6 +18,26 @@ say()  { printf '\n==> %s\n' "$*"; }
 ok()   { printf '    [ok] %s\n' "$*"; }
 warn() { printf '    [!]  %s\n' "$*" >&2; }
 
+# Fail-closed integrity: every downloaded artifact is verified against the
+# checksum published next to it before it is used or made executable.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; fi
+}
+
+verify_sha256() { # file expected label
+  local actual
+  actual="$(sha256_of "$1")"
+  if [ -z "$2" ] || [ "$actual" != "$2" ]; then
+    echo "Checksum mismatch for $3 — refusing to install unverified files." >&2
+    echo "  expected ${2:-<none published>}" >&2
+    echo "  got      $actual" >&2
+    return 1
+  fi
+  ok "Checksum verified ($3)"
+}
+
 case "$OS" in
   Darwin) PLATFORM="macos"; YT_ASSET="yt-dlp_macos" ;;
   Linux)  PLATFORM="linux"; YT_ASSET="yt-dlp_linux" ;;
@@ -50,6 +70,8 @@ else
     exit 1
   fi
   curl -fsSL "$URL" -o "$TMP/pkg.zip"
+  curl -fsSL "$URL.sha256" -o "$TMP/pkg.zip.sha256"
+  verify_sha256 "$TMP/pkg.zip" "$(awk '{print $1}' "$TMP/pkg.zip.sha256" | head -n1)" "Wavy Terminal package" || exit 1
   if command -v unzip >/dev/null 2>&1; then
     unzip -q "$TMP/pkg.zip" -d "$TMP/pkg"
   else
@@ -80,9 +102,15 @@ elif [ -f "$SRC/bin/yt-dlp" ]; then
   cp "$SRC/bin/yt-dlp" "$BIN_DIR/yt-dlp"; chmod +x "$BIN_DIR/yt-dlp"
   ok "Bundled yt-dlp copied"
 else
-  if curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$YT_ASSET" -o "$BIN_DIR/yt-dlp" 2>/dev/null; then
-    chmod +x "$BIN_DIR/yt-dlp"
-    ok "Latest yt-dlp downloaded"
+  if curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$YT_ASSET" -o "$TMP/yt-dlp" 2>/dev/null \
+     && curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS" -o "$TMP/SHA2-256SUMS" 2>/dev/null; then
+    EXPECTED="$(awk -v a="$YT_ASSET" '$2==a {print $1; exit}' "$TMP/SHA2-256SUMS")"
+    if verify_sha256 "$TMP/yt-dlp" "$EXPECTED" "yt-dlp ($YT_ASSET)"; then
+      cp "$TMP/yt-dlp" "$BIN_DIR/yt-dlp"; chmod +x "$BIN_DIR/yt-dlp"
+      ok "Latest yt-dlp downloaded and verified"
+    else
+      warn "yt-dlp could not be verified — not installed. Wavy Terminal will fetch it on first run (needs internet)."
+    fi
   else
     warn "Could not download yt-dlp — Wavy Terminal will fetch it on first run (needs internet)."
   fi

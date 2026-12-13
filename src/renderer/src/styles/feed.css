@@ -12,9 +12,9 @@
 
 .hf-title {
   padding: 0 0 8px;
-  font-family: var(--font-sans);
+  font-family: var(--font-heading);
   font-size: 30px;
-  font-weight: 800;
+  font-weight: 400;
   letter-spacing: 0.25px;
   line-height: 1.2;
   color: var(--text);

@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, app, type BrowserWindow as ElectronBrowserWindow } from 'electron';
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
+import { guardAppWindow } from '../windowGuards';
 
 /**
  * Owns the hidden attestation window — a real Chromium context where BotGuard
@@ -25,12 +26,14 @@ function createWindow(): BrowserWindowType {
     height: 360,
     title: 'wavy-attest',
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/attest.mjs'),
+      preload: join(import.meta.dirname, '../preload/attest.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
+
+  guardAppWindow(w, join(import.meta.dirname, '../renderer'));
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/attest.html`);
@@ -69,16 +72,20 @@ export async function ensureAttestWindow(): Promise<BrowserWindowType> {
   return win!;
 }
 
-ipcMain.on('wavy-attest:ready', () => {
+ipcMain.on('wavy-attest:ready', (e) => {
+  // Only our own attest window may drive the mint plumbing.
+  if (win && e.sender !== win.webContents) return;
   ready = true;
 });
 
-ipcMain.on('wavy-attest:result', (_e, id: number, token: string | null) => {
+ipcMain.on('wavy-attest:result', (e, id: number, token: string | null) => {
+  if (!win || e.sender !== win.webContents) return;
+  const safeToken = typeof token === 'string' && token.length <= 8192 ? token : null;
   const p = pending.get(id);
   if (p) {
     clearTimeout(p.timer);
     pending.delete(id);
-    p.resolve(token);
+    p.resolve(safeToken);
   }
 });
 
@@ -87,7 +94,8 @@ ipcMain.on('wavy-attest:result', (_e, id: number, token: string | null) => {
  * Returns null on any failure — playback must degrade gracefully, not crash.
  */
 export async function mintContentPot(binding: string): Promise<string | null> {
-  if (!binding) return null;
+  // Bindings are video ids; anything else is a caller bug, not a mint request.
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(binding ?? '')) return null;
   try {
     const w = await ensureAttestWindow();
     const id = ++reqId;

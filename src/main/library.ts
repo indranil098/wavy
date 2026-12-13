@@ -2,8 +2,11 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Track } from '../shared/types';
+import type { ImportedPlaylist } from '../shared/imported';
+import { sanitiseImportedPlaylists } from '../shared/imported';
 import type { AddonRef } from '../shared/addons';
 import { DEFAULT_ADDONS, normaliseAddonBase, sanitiseSettingsSchema } from '../shared/addons';
+import { normaliseEgressBase } from './egress';
 
 /**
  * Shape of the video→song cache. Bump when the matching rules change, so maps
@@ -40,6 +43,8 @@ export interface LibraryData {
   audioMisses?: Record<string, number>;
   /** which matcher built the two maps above */
   audioVersionsV?: number;
+  /** playlists pasted in via Library → Import Your Music, with offline downloads */
+  importedPlaylists?: ImportedPlaylist[];
 }
 
 const EMPTY: LibraryData = {
@@ -50,7 +55,8 @@ const EMPTY: LibraryData = {
   settings: {},
   audioVersions: {},
   audioMisses: {},
-  audioVersionsV: AUDIO_CACHE_VERSION
+  audioVersionsV: AUDIO_CACHE_VERSION,
+  importedPlaylists: []
 };
 
 /** A Discord application id is digits only; anything else is not an id. */
@@ -142,7 +148,22 @@ export function flushLibrary(): void {
   if (saveTimer || holdTimer) writeFile();
 }
 
+/**
+ * True once the file has been read this session. Callers that need current
+ * data must NOT reload on every use: `patchLibrary` writes debounced, so a
+ * reload inside that window silently reverts the not-yet-flushed patch
+ * (this ate imported-playlist records in testing). Load once, then trust
+ * memory; `loadLibrary` itself stays for the boot paths that mean it.
+ */
+let loadedFromDisk = false;
+
+export function ensureLibraryLoaded(): LibraryData {
+  if (!loadedFromDisk) loadLibrary();
+  return data;
+}
+
 export function loadLibrary(): LibraryData {
+  loadedFromDisk = true;
   try {
     const raw = fs.readFileSync(file(), 'utf8');
     const parsed = JSON.parse(raw) as Partial<LibraryData>;
@@ -165,7 +186,8 @@ export function loadLibrary(): LibraryData {
         ...parsed.settings,
         addons: sanitiseAddons(parsed.settings.addons),
         discordPresence: parsed.settings.discordPresence === true,
-        discordClientId: sanitiseDiscordClientId(parsed.settings.discordClientId)
+        discordClientId: sanitiseDiscordClientId(parsed.settings.discordClientId),
+        losslessBase: normaliseEgressBase(parsed.settings.losslessBase) ?? undefined
       } : { addons: sanitiseAddons(undefined) };
     data = {
       recents,
@@ -178,7 +200,8 @@ export function loadLibrary(): LibraryData {
       session:
         parsed.session?.queue?.length
           ? { queue: parsed.session.queue, index: Math.max(0, parsed.session.index ?? 0) }
-          : null
+          : null,
+      importedPlaylists: sanitiseImportedPlaylists(parsed.importedPlaylists)
     };
   } catch {
     data = { ...EMPTY };
@@ -202,7 +225,11 @@ export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
       data.settings.discordPresence = patch.settings.discordPresence === true;
     if ('discordClientId' in patch.settings)
       data.settings.discordClientId = sanitiseDiscordClientId(patch.settings.discordClientId);
+    if ('losslessBase' in patch.settings)
+      data.settings.losslessBase = normaliseEgressBase(patch.settings.losslessBase) ?? undefined;
   }
+  if (Array.isArray(patch.importedPlaylists))
+    data.importedPlaylists = sanitiseImportedPlaylists(patch.importedPlaylists);
   if (patch.session !== undefined) {
     data.session = patch.session?.queue?.length
       ? { queue: patch.session.queue, index: Math.max(0, patch.session.index ?? 0) }

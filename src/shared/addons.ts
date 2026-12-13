@@ -79,16 +79,18 @@ const RESONANCE_SETTINGS: AddonSetting[] = [
 
 /**
  * Shipped preset. Resonance is the one community add-on that answers search and
- * stream with no account of its own, so a fresh install has lossless without
- * pasting anything. Settings can switch it off, and the list is the user's
- * after the first edit.
+ * stream with no account of its own. It ships DISABLED: an enabled add-on
+ * receives every search (title, artist, album, duration) before any other
+ * source is asked, and a fresh install must not send listening metadata to a
+ * third party by default. Settings → Add-ons can switch it on — the list (and
+ * that choice) is the user's after the first edit.
  */
 export const DEFAULT_ADDONS: AddonRef[] = [
   {
     id: 'dev.resonance.hifi',
     name: 'Resonance',
     base: 'https://resonance.web.id',
-    enabled: true,
+    enabled: false,
     schema: RESONANCE_SETTINGS,
     settings: defaultSettings(RESONANCE_SETTINGS)
   }

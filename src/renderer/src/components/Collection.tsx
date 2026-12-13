@@ -75,6 +75,9 @@ function CollectionRow({ track, index }: { track: Track; index: number }) {
   const currentId = useStore((s) => s.queue[s.index]?.videoId);
   const active = useStore((s) => s.playing);
   const quality = useStore((s) => s.quality);
+  const imported = useStore((s) => s.importedPlaylists.find((p) => p.id === s.collection?.id));
+  const job = useStore((s) => s.downloadJobs[s.collection?.id ?? '']);
+  const downloadImported = useStore((s) => s.downloadImported);
   const isCurrent = currentId === track.videoId;
   const albumLinkable = !!track.albumId && !!track.album && track.album !== collection?.title;
 
@@ -159,6 +162,29 @@ function CollectionRow({ track, index }: { track: Track; index: number }) {
         </span>
       )}
 
+      {imported &&
+        (imported.downloads[track.videoId] ? (
+          <span className="track-download-state is-done" title="Audio downloaded — plays offline">
+            <Icon name="check" size={15} />
+          </span>
+        ) : job?.state === 'downloading' && job.videoId === track.videoId ? (
+          <span className="track-download-state" title="Downloading audio…">
+            {job.percent != null ? `${job.percent}%` : '…'}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="track-download-btn"
+            title="Download audio for offline listening"
+            aria-label={`Download ${track.title} for offline listening`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void downloadImported(imported.id, [track.videoId]);
+            }}
+          >
+            <Icon name="download" size={15} />
+          </button>
+        ))}
       {track.duration ? <span className="track-duration">{fmtTime(track.duration)}</span> : null}
       <TrackMenu track={track} label={`More options for ${track.title}`} />
     </div>
@@ -554,11 +580,81 @@ function AlbumPage({ collection }: { collection: CollectionState }) {
   );
 }
 
+/** Phase-2 controls on an imported playlist: save its audio for offline, watch it happen, remove it. */
+function ImportedActions({
+  playlistId,
+  total,
+  downloadedCount,
+  note,
+  onDownload,
+  onCancel,
+  onOpenFolder,
+  onRemove
+}: {
+  playlistId: string;
+  title: string;
+  total: number;
+  downloadedCount: number;
+  note?: string;
+  onDownload: () => void;
+  onCancel: () => void;
+  onOpenFolder: () => void;
+  onRemove: () => void;
+}) {
+  const job = useStore((s) => s.downloadJobs[playlistId]);
+  const active = job?.state === 'downloading';
+  const allDownloaded = total > 0 && downloadedCount >= total;
+  const overall =
+    active && job && job.totalCount
+      ? Math.min(100, Math.round((((job.doneCount ?? 0) + (job.percent ?? 0) / 100) / job.totalCount) * 100))
+      : undefined;
+  return (
+    <div className="imported-actions">
+      <div className="imported-actions-row">
+        <button type="button" className="ghost-btn" onClick={onDownload} disabled={active || allDownloaded}>
+          <Icon name="download" size={14} />
+          <span>{allDownloaded ? 'Audio downloaded' : active ? 'Downloading…' : 'Download audio'}</span>
+        </button>
+        {active && (
+          <button type="button" className="ghost-btn" onClick={onCancel}>
+            <span>Cancel</span>
+          </button>
+        )}
+        {downloadedCount > 0 && (
+          <button type="button" className="ghost-btn" onClick={onOpenFolder}>
+            <Icon name="folder" size={14} />
+            <span>Open folder</span>
+          </button>
+        )}
+        <button type="button" className="ghost-btn imported-remove" onClick={onRemove} disabled={active}>
+          <Icon name="trash" size={14} />
+          <span>Remove import</span>
+        </button>
+      </div>
+      <p className="imported-note">
+        {downloadedCount} of {total} {total === 1 ? 'song' : 'songs'} saved on this device — downloaded songs play
+        offline automatically.{note ? ` ${note}` : ''}
+      </p>
+      {active && (
+        <div className="import-progress" role="status" aria-label="Download progress">
+          <span style={{ width: `${overall ?? 0}%` }} />
+        </div>
+      )}
+      {active && job?.currentTitle && <p className="imported-note">Saving: {job.currentTitle}</p>}
+    </div>
+  );
+}
+
 function PlaylistPage({ collection }: { collection: CollectionState }) {
   const playCollection = useStore((s) => s.playCollection);
   const startRadio = useStore((s) => s.startRadio);
   const goBack = useStore((s) => s.goBack);
   const refreshCollection = useStore((s) => s.refreshCollection);
+  const imported = useStore((s) => s.importedPlaylists.find((p) => p.id === collection.id));
+  const downloadImported = useStore((s) => s.downloadImported);
+  const cancelImportedDownload = useStore((s) => s.cancelImportedDownload);
+  const openImportedFolder = useStore((s) => s.openImportedFolder);
+  const removeImported = useStore((s) => s.removeImported);
   const { tracks } = collection;
   const total = tracks.reduce((s, t) => s + (t.duration ?? 0), 0);
   const art = collection.thumb ?? tracks[0]?.thumb;
@@ -632,6 +728,23 @@ function PlaylistPage({ collection }: { collection: CollectionState }) {
               <Icon name="more" size={16} />
             </button>
           </div>
+          {imported && (
+            <ImportedActions
+              playlistId={imported.id}
+              title={imported.title}
+              total={imported.tracks.length}
+              downloadedCount={imported.tracks.filter((t) => imported.downloads[t.videoId]).length}
+              note={imported.note}
+              onDownload={() => void downloadImported(imported.id)}
+              onCancel={() => void cancelImportedDownload(imported.id)}
+              onOpenFolder={() => void openImportedFolder(imported.id)}
+              onRemove={async () => {
+                if (!window.confirm(`Remove “${imported.title}” and its downloaded audio files from Wavy?`)) return;
+                await removeImported(imported.id);
+                goBack();
+              }}
+            />
+          )}
         </div>
       </motion.header>
 

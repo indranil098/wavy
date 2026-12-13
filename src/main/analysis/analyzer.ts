@@ -104,13 +104,20 @@ function dir(): string {
   return path.join(app.getPath('userData'), 'analysis');
 }
 
-function fileFor(videoId: string): string {
+/** Video ids are `[A-Za-z0-9_-]{11}`; a renderer-supplied id must never be
+ * able to walk the cache path out of the analysis folder. */
+const SAFE_VIDEO_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function fileFor(videoId: string): string | null {
+  if (!SAFE_VIDEO_ID.test(videoId)) return null;
   return join(dir(), `${videoId}.json`);
 }
 
 function readCache(videoId: string): TrackAnalysis | null {
+  const file = fileFor(videoId);
+  if (!file) return null;
   try {
-    const raw = fs.readFileSync(fileFor(videoId), 'utf8');
+    const raw = fs.readFileSync(file, 'utf8');
     const parsed = JSON.parse(raw) as TrackAnalysis & { version?: number };
     if (parsed.version !== CACHE_VERSION) return null;
     return parsed;
@@ -120,10 +127,12 @@ function readCache(videoId: string): TrackAnalysis | null {
 }
 
 function writeCache(analysis: TrackAnalysis): void {
+  const file = fileFor(analysis.videoId);
+  if (!file) return;
   try {
     fs.mkdirSync(dir(), { recursive: true });
     fs.writeFileSync(
-      fileFor(analysis.videoId),
+      file,
       JSON.stringify({ ...analysis, version: CACHE_VERSION }),
       'utf8'
     );

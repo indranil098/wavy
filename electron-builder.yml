@@ -49,9 +49,12 @@ mac:
   category: public.app-category.music
   target:
     - dmg
-  # signed + notarized builds are a later step; updater fails gracefully
-  # without them, so keep discovery off in CI
-  identity: null
+  # Signing identity comes from the environment: CSC_LINK in CI (when the
+  # signing secrets are configured in .github/workflows/release.yml) or a
+  # keychain identity locally. Without one the dmg builds unsigned and
+  # macOS auto-update stays unavailable. Do NOT set `identity: null` here:
+  # it overrides a configured certificate and would silently ship unsigned
+  # release builds.
 
 linux:
   icon: resources/icon.png

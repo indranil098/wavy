@@ -47,6 +47,8 @@ const paths: Record<string, string> = {
   trash: 'M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z',
   arrowRight: 'M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z',
   download: 'M11 3h2v10.2l3.2-3.2 1.4 1.4L12 17l-5.6-5.6 1.4-1.4L11 13.2zM5 19h14v2H5z',
+  check: 'M9.2 16.2 4.8 11.8l-1.4 1.4 5.8 5.8L21 7.2 19.6 5.8z',
+  folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z',
   external: 'M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H7v10h10v-4h2v6H5z',
   queue: 'M3 5h11v2H3zM3 10.5h11v2H3zM3 16h7v2H3zM16 15.5v5l4.5-2.5z',
   lyrics: 'M4 4h16v12H8l-4 4V4zm3 3v2h10V7H7zm0 4v2h7v-2H7z',

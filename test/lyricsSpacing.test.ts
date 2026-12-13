@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ensureWordSpacing } from '../src/main/providers/lyricsUtil';
+import { ensureWordSpacing, parseTtml } from '../src/main/providers/lyricsUtil';
 import type { LyricLine } from '../src/shared/types';
 
 function line(tokens: Array<[string, number, number]>, text: string): LyricLine {
@@ -75,5 +75,17 @@ describe('ensureWordSpacing', () => {
       '你好世界'
     );
     expect(ensureWordSpacing([cjk])[0]).toBe(cjk);
+  });
+});
+
+describe('parseTtml word separators', () => {
+  it('keeps the whitespace between spans so words do not fuse', () => {
+    const ttml =
+      '<tt><body><div><p begin="1.000" end="3.000">' +
+      '<span begin="1.000" end="1.500">Hello</span> <span begin="1.500" end="2.000">there</span>' +
+      '</p></div></body></tt>';
+    const [line] = parseTtml(ttml);
+    expect(line.text).toBe('Hello there');
+    expect(line.words?.map((w) => w.text)).toEqual(['Hello ', 'there']);
   });
 });

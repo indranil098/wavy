@@ -337,6 +337,24 @@ export function installMockWavy(): void {
       };
     },
     async libraryPatch() {},
+    async importAdd() {
+      throw new Error('Imports need the desktop app.');
+    },
+    async importDownload() {
+      return { started: false, pending: 0 };
+    },
+    async importDownloadCancel() {
+      return false;
+    },
+    async importRemove() {
+      return [];
+    },
+    async importOpenFolder() {
+      return '';
+    },
+    onImportProgress() {
+      return () => {};
+    },
     async addonProbe() {
       return { ok: false, error: 'Add-ons need the desktop app.' } as const;
     },

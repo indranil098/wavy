@@ -12,6 +12,7 @@ import {
   PIP_VISIBILITY
 } from '../shared/pip';
 import type { PipAction, PipHello, PipIslandPosition, PipOpenOptions, PipSize, PipSnapshot } from '../shared/pip';
+import { guardAppWindow } from './windowGuards';
 
 /**
  * Picture in picture is a real window, not an overlay: it survives the main
@@ -189,16 +190,18 @@ function createPipWindow(position: PipIslandPosition): BrowserWindow {
     title: 'Wavy — Now Playing',
     icon: join(import.meta.dirname, '../../resources/icon.ico'),
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.mjs'),
+      // PiP-only preload (seven channels) — never the main bridge.
+      preload: join(import.meta.dirname, '../preload/pip.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       // the card's equalizer and record keep animating when the app is hidden
       backgroundThrottling: false
     }
   });
 
   win.setMenuBarVisibility(false);
+  guardAppWindow(win, join(import.meta.dirname, '../renderer'));
   applyPinFor(win);
 
   win.webContents.on('did-fail-load', () => {

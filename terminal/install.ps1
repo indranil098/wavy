@@ -59,6 +59,17 @@ function Write-Step([string]$Msg) { Write-Host "`n==> $Msg" -ForegroundColor Cya
 function Write-Ok([string]$Msg)   { Write-Host "    [ok] $Msg" -ForegroundColor Green }
 function Write-Warn2([string]$Msg) { Write-Host "    [!]  $Msg" -ForegroundColor Yellow }
 
+# Fail-closed integrity: every downloaded artifact is verified against the
+# checksum published next to it before it is used.
+function Assert-Sha256([string]$Path, [string]$Expected, [string]$Label) {
+  if (-not $Expected) { throw "No checksum published for $Label - refusing to install unverified files." }
+  $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($actual -ne $Expected.ToLowerInvariant()) {
+    throw "Checksum mismatch for $Label.`n  expected $Expected`n  got      $actual"
+  }
+  Write-Ok "Checksum verified ($Label)"
+}
+
 function Get-Winget([string]$Id, [string]$Label) {
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     Write-Warn2 "winget not found - install $Label manually: https://winget.run/"
@@ -96,6 +107,12 @@ if ($ZipPath) {
   }
   $zipFile = Join-Path $TempRoot $asset.name
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipFile -Headers $headers
+  $sumAsset = $rel.assets | Where-Object { $_.name -eq "$($asset.name).sha256" } | Select-Object -First 1
+  if (-not $sumAsset) { throw "No checksum asset for $($asset.name) in this release - refusing to install unverified files." }
+  $sumFile = Join-Path $TempRoot "$($asset.name).sha256"
+  Invoke-WebRequest -Uri $sumAsset.browser_download_url -OutFile $sumFile -Headers $headers
+  $expected = ((Get-Content $sumFile -Raw) -split '\s+')[0]
+  Assert-Sha256 $zipFile $expected $asset.name
   $extract = Join-Path $TempRoot 'zip'
   Expand-Archive -Path $zipFile -DestinationPath $extract -Force
   $SourceDir = $extract
@@ -131,10 +148,19 @@ if (Test-Path $ytDlp) {
   Write-Ok "yt-dlp already bundled (Wavy Terminal updates it automatically)"
 } else {
   try {
-    Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile $ytDlp
-    Write-Ok 'Latest yt-dlp.exe downloaded'
+    $tmpYt = Join-Path $TempRoot 'yt-dlp.exe.download'
+    Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile $tmpYt
+    $sums = (Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS').Content
+    $expected = $null
+    foreach ($line in ($sums -split "`n")) {
+      $parts = $line.Trim() -split '\s+'
+      if ($parts.Count -ge 2 -and $parts[1] -eq 'yt-dlp.exe') { $expected = $parts[0]; break }
+    }
+    Assert-Sha256 $tmpYt $expected 'yt-dlp.exe'
+    Move-Item $tmpYt $ytDlp -Force
+    Write-Ok 'Latest yt-dlp.exe downloaded and verified'
   } catch {
-    Write-Warn2 'Could not download yt-dlp.exe - Wavy Terminal will fetch it on first run (needs internet).'
+    Write-Warn2 'Could not download and verify yt-dlp.exe - Wavy Terminal will fetch it on first run (needs internet).'
   }
 }
 

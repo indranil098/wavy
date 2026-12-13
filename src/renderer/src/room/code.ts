@@ -19,7 +19,15 @@ const FOLD: Record<string, string> = {
   5: 'S',
 };
 
-export function generateRoomCode(random: () => number = Math.random): string {
+/** CSPRNG uniform in [0, 1). The code is a room's only secret, so the
+ * default source is crypto-grade (32 divides 2^32: no modulo bias). */
+function cryptoRandom(): number {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] / 4294967296;
+}
+
+export function generateRoomCode(random: () => number = cryptoRandom): string {
   let out = '';
   for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
     const pick = Math.max(0, Math.min(31, Math.floor(random() * 32)));

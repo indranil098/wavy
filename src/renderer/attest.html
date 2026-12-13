@@ -2,6 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- BotGuard's VM loads from a blob: URL (see attest/main.ts), so script-src
+         needs blob: but never 'unsafe-inline'. Connects are the challenge and
+         GenerateIT endpoints only. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' blob:; connect-src 'self' https://www.youtube.com https://www.google.com; img-src 'none'; style-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <title>Wavy attest</title>
   </head>
   <body>

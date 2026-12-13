@@ -458,7 +458,9 @@ export function Settings() {
                     <small>
                       Community sources that answer search and stream directly, like Resonance for Qobuz FLAC. Enabled
                       ones are asked in this order, ahead of the shared lossless pool, and a source that cannot serve a
-                      track is skipped — so they cover for each other.
+                      track is skipped — so they cover for each other. An enabled add-on receives your searches
+                      (titles, artists, albums) directly, so only enable sources you trust with what you listen to.
+                      The shipped Resonance preset is off until you turn it on here.
                     </small>
                   </div>
                   <ul className="settings-addons">

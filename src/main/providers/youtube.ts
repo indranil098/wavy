@@ -3,6 +3,7 @@ import type { Track, QualityInfo, StreamInfo } from '../../shared/types';
 import { widestThumb, upscaleThumb, type ThumbLike } from '../../shared/thumbs';
 import { pickKind, textOf, type FeedItem, type FeedSection, type MoodItem } from '../../shared/feed';
 import { mintContentPot } from './poToken';
+import { playerEvalShim } from './playerEval';
 import { storedCookie } from './auth';
 import { likeRequest } from '../../shared/like';
 import { scoreVersion, versionQueries, type VersionTarget } from '../../shared/audioVersion';
@@ -10,8 +11,10 @@ import { getLibrary, forgetAudioVersion, setAudioVersion, audioMissIsFresh, reme
 import { logError, mainLog } from '../log';
 
 // youtube.js (v18) requires a JS evaluator for deciphering stream URLs.
-(Platform.shim as { eval: unknown }).eval = async (data: { output: string }) =>
-  new Function(data.output)();
+// The extracted player script is remote code: it runs in an isolated vm
+// context with code generation disabled (see playerEval.ts), never with
+// main-process privileges.
+(Platform.shim as { eval: unknown }).eval = playerEvalShim;
 
 let yt: Innertube | null = null;
 let ytAuthed: Innertube | null = null;
@@ -1280,12 +1283,16 @@ async function catalogueVersionOf(track: Track): Promise<Track> {
  * one entry, because the library should not show a duplicate just because
  * YouTube stores them separately.
  */
-async function resolveLikedVideos(tracks: Track[], videoIds: Set<string>): Promise<Track[]> {
+async function resolveLikedVideos(
+  tracks: Track[],
+  videoIds: Set<string>,
+  maxLookups = MAX_VIDEO_LOOKUPS
+): Promise<Track[]> {
   if (!videoIds.size) return tracks;
   const lookups = tracks
     .map((track, index) => ({ track, index }))
     .filter(({ track }) => videoIds.has(track.videoId))
-    .slice(0, MAX_VIDEO_LOOKUPS);
+    .slice(0, maxLookups);
   const out = [...tracks];
   for (let at = 0; at < lookups.length; at += 4) {
     const batch = lookups.slice(at, at + 4);
@@ -1321,6 +1328,74 @@ export async function fetchLikedTracks(): Promise<Track[] | null> {
     console.warn('[wavy] liked songs read failed:', String(err).slice(0, 160));
     return null;
   }
+}
+
+/** Video rows an import will re-read as their catalogue songs (searches are the cost). */
+const MAX_IMPORT_VIDEO_LOOKUPS = 120;
+
+export interface YoutubeImportCollection {
+  kind: 'playlist' | 'album' | 'track';
+  title: string;
+  subtitle?: string;
+  thumb?: string;
+  tracks: Track[];
+}
+
+/**
+ * A pasted YouTube Music link as an importable track list — the collection
+ * endpoint, plus the Liked Music rule that a music-video row becomes the
+ * song it promotes. Albums go through `getCollectionPage` (its raw-extraction
+ * fallback); playlists read `playlistPage` directly so the video rows are
+ * still visible while they can be swapped. Unresolvable rows stay as their
+ * own audio — playing a video's audio track beats importing nothing.
+ */
+export async function importYoutubeCollection(link: {
+  kind: 'playlist' | 'album' | 'track';
+  id: string;
+}): Promise<YoutubeImportCollection> {
+  if (link.kind === 'track') {
+    const meta = await lookupVideoMetadata(link.id);
+    if (!meta) throw new Error("That YouTube link didn't come back with a playable song.");
+    return {
+      kind: 'track',
+      title: meta.title,
+      tracks: [
+        {
+          videoId: link.id,
+          title: meta.title,
+          author: meta.author,
+          album: meta.album,
+          duration: meta.duration
+        }
+      ]
+    };
+  }
+  if (link.kind === 'album') {
+    const page = await getCollectionPage(link.id);
+    if (!page.tracks.length) throw new Error('That album came back with no playable songs.');
+    return { kind: 'album', title: page.title, subtitle: page.subtitle, thumb: page.thumb, tracks: page.tracks };
+  }
+  const client = await getClient();
+  const bareId = link.id.replace(/^VL/, '');
+  let page: Awaited<ReturnType<typeof playlistPage>>;
+  try {
+    page = await playlistPage(client, bareId);
+  } catch {
+    throw new Error(
+      "That playlist couldn't be read — it may be private, deleted, or unavailable where you are."
+    );
+  }
+  const tracks = await resolveLikedVideos(page.tracks, page.videoIds, MAX_IMPORT_VIDEO_LOOKUPS);
+  if (!tracks.length) {
+    throw new Error('That playlist came back with no playable songs — it may be private or empty.');
+  }
+  return {
+    kind: 'playlist',
+    title: page.header.title || 'Imported playlist',
+    subtitle: page.header.subtitle || undefined,
+    thumb: page.header.thumb,
+    tracks
+  };
 }
 
 /** Add one song to one of the user's playlists. */
@@ -1469,11 +1544,7 @@ export async function getSearchSuggestions(query: string): Promise<string[]> {
   }
 }
 
-export async function search(query: string): Promise<Track[]> {
-  if (!query) return [];
-  const client = await getClient();
-  const res = await client.music.search(query, { type: 'song' });
-
+function mapSongRows(res: unknown): Track[] {
   const items: Track[] = [];
   for (const raw of flattenSongs(res as never)) {
     const t = raw as {
@@ -1508,6 +1579,50 @@ export async function search(query: string): Promise<Track[]> {
     });
   }
   return items;
+}
+
+export async function search(query: string): Promise<Track[]> {
+  if (!query) return [];
+  const client = await getClient();
+  const res = await client.music.search(query, { type: 'song' });
+  return mapSongRows(res);
+}
+
+/**
+ * A cookieless client pinned to en/US, kept only for import matching. The
+ * signed-in client's search rankings swing wildly by account history (a
+ * "dai dai shakira" query can answer with "Hips Don't Lie"), which made
+ * Spotify matching flaky run-to-run; the guest ranking is stable and
+ * returns the catalogue song first. Falls back to the signed-in search if
+ * the guest client can't be built.
+ */
+let guestClient: Innertube | null = null;
+let guestClientPromise: Promise<Innertube> | null = null;
+async function getGuestClient(): Promise<Innertube> {
+  if (guestClient) return guestClient;
+  guestClientPromise ??= Innertube.create({ lang: 'en', location: 'US' })
+    .then((c) => {
+      guestClient = c;
+      return c;
+    })
+    .catch((err) => {
+      guestClientPromise = null;
+      throw err;
+    });
+  return guestClientPromise;
+}
+
+export async function searchForMatch(query: string): Promise<Track[]> {
+  if (!query) return [];
+  try {
+    const client = await getGuestClient();
+    const res = await client.music.search(query, { type: 'song' });
+    const items = mapSongRows(res);
+    if (items.length) return items;
+  } catch {
+    mainLog('match', `guest search failed for "${query.slice(0, 60)}", falling back`);
+  }
+  return search(query);
 }
 
 // ---------------------------------------------------------------- radio

@@ -180,7 +180,15 @@ export function parseTtml(xml: string): LyricLine[] {
     const spanRe = /<span([^>]*)>([\s\S]*?)<\/span>/g;
     let sm: RegExpExecArray | null;
     let sawWords = false;
+    let lastEnd = 0;
+    let prevSpan: LyricWord | null = null;
     while ((sm = spanRe.exec(inner))) {
+      // TTML carries the word break as whitespace *between* spans — keep it on the
+      // preceding word, otherwise every word fuses into one run-on string
+      if (prevSpan && /\s/.test(inner.slice(lastEnd, sm.index)) && !/\s$/.test(prevSpan.text)) {
+        prevSpan.text += ' ';
+      }
+      lastEnd = sm.index + sm[0].length;
       const text = sm[2]
         .replace(/<[^>]+>/g, '')
         .replace(/&amp;/g, '&')
@@ -193,6 +201,7 @@ export function parseTtml(xml: string): LyricLine[] {
       const e = ttmlTimeMs(sm[1].match(/end="([^"]+)"/)?.[1] ?? '');
       if (Number.isNaN(s) || Number.isNaN(e) || !text) continue;
       spans.push({ text, start: s, end: e });
+      prevSpan = spans[spans.length - 1];
     }
     if (!spans.length) continue;
     const pBegin = ttmlTimeMs(beginAttr ?? '');
@@ -200,7 +209,7 @@ export function parseTtml(xml: string): LyricLine[] {
     const text = spans.map((w) => w.text).join('');
     lines.push({
       time: lineStart / 1000,
-      text: sawWords ? text : text.trim(),
+      text: text.trim(),
       words: sawWords ? spans : undefined
     });
   }

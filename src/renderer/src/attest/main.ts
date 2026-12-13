@@ -45,11 +45,20 @@ async function attest(): Promise<void> {
   // Keyed by hash so a re-attest reuses the loaded VM.
   const interpreterId = challenge.interpreterHash ?? 'botguard-interpreter';
   if (!document.getElementById(interpreterId)) {
+    // Loaded from a blob: URL (and awaited) so the page CSP can allow blob:
+    // scripts instead of 'unsafe-inline' — the one inline-script hole this
+    // page would otherwise need for BotGuard's VM.
     const script = document.createElement('script');
     script.id = interpreterId;
     script.type = 'text/javascript';
-    script.textContent = interpreterJavascript;
+    script.src = URL.createObjectURL(new Blob([interpreterJavascript], { type: 'text/javascript' }));
     document.head.appendChild(script);
+    await new Promise<void>((resolve, reject) => {
+      script.addEventListener('load', () => resolve(), { once: true });
+      script.addEventListener('error', () => reject(new Error('BotGuard interpreter failed to load')), {
+        once: true
+      });
+    });
   }
 
   const botguard = await BotGuardClient.create({

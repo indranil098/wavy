@@ -125,7 +125,7 @@ function enrichRelease(version: string, fallbackNotes?: string): Promise<Release
       const timer = setTimeout(() => ctrl.abort(), 8000);
       let res: Response;
       try {
-        res = await net.fetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/v${version}`, {
+        res = await net.fetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/v${encodeURIComponent(version)}`, {
           signal: ctrl.signal,
           headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wavy' }
         });

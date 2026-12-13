@@ -14,9 +14,19 @@ export interface PipBridge {
   close(): void;
 }
 
+/** Shape of the narrow PiP-only preload (src/preload/pip.ts). */
+interface PipPreloadApi {
+  pipHello(): Promise<PipHello>;
+  onPipState(cb: (state: PipSnapshot) => void): () => void;
+  onPipPin(cb: (pinned: boolean) => void): () => void;
+  pipSetPinned(pinned: boolean): void;
+  pipAction(action: PipAction): void;
+  pipResize(size: PipSize): void;
+  pipClose(): void;
+}
+
 export function electronPipBridge(): PipBridge | null {
-  if (!('wavy' in window)) return null;
-  const api = window.wavy;
+  const api = (window as unknown as { wavyPip?: PipPreloadApi }).wavyPip;
   if (!api || typeof api.pipHello !== 'function') return null;
   return {
     hello: () => api.pipHello(),

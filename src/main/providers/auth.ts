@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserWindowType } from '../types';
 import { mainLog } from '../log';
+import { guardExternalWindow } from '../windowGuards';
 import { cookieHeaderFor, filterAuthCookies, hasYouTubeSession } from './authCookies';
 
 // Must be a persistent partition: Google rotates its session cookies
@@ -135,6 +136,9 @@ export async function openAuthWindow(onDone: (ok: boolean) => void, probe: Probe
       sandbox: true
     }
   });
+  // Sign-in must roam google.com/youtube.com, but never file:, data: or a
+  // popup — and this window has no preload bridge to abuse (windowGuards.ts).
+  guardExternalWindow(authWin);
   let settled = false;
   let checking = false;
   let announced = false;

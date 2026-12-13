@@ -10,6 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import https from 'node:https';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +75,30 @@ function get(url, redirects = 0) {
     }).on('error', reject);
   });
 }
+/** Fail-closed integrity: a download is used only when its SHA-256 matches
+ * the checksum published beside it (<asset>.sha256 / SHA2-256SUMS). */
+function assertSha256(file, expected, label) {
+  if (!/^[0-9a-f]{64}$/i.test(expected || '')) {
+    throw new Error(`no published checksum for ${label} — refusing unverified download`);
+  }
+  const actual = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  if (actual.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(`checksum mismatch for ${label} (expected ${expected}, got ${actual})`);
+  }
+}
+async function fetchChecksumText(url) {
+  const res = await get(url);
+  if (res.status !== 200) throw new Error(`checksum HTTP ${res.status}`);
+  return res.body.toString('utf8');
+}
+async function fetchYtDlpExpected(asset) {
+  const text = await fetchChecksumText('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS');
+  for (const line of text.split('\n')) {
+    const m = line.trim().match(/^([0-9a-f]{64})\s+(.+)$/i);
+    if (m && m[2] === asset) return m[1];
+  }
+  return null;
+}
 async function getJson(url) {
   const r = await get(url);
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
@@ -123,7 +148,13 @@ export async function checkAppRelease() {
   const want = process.platform === 'win32' ? /win/i : process.platform === 'darwin' ? /(macos|darwin|mac)/i : /linux/i;
   const assets = (rel.assets || []).filter((a) => /^wavy-terminal-.*\.zip$/i.test(a.name));
   const asset = assets.find((a) => want.test(a.name)) || assets[0] || null;
-  return { version: tag, tag: rel.tag_name, assetUrl: asset?.browser_download_url || null, assetName: asset?.name || null };
+  return {
+    version: tag,
+    tag: rel.tag_name,
+    assetUrl: asset?.browser_download_url || null,
+    assetName: asset?.name || null,
+    checksumUrl: asset?.browser_download_url ? `${asset.browser_download_url}.sha256` : null
+  };
 }
 
 /** Apply a downloaded terminal zip: backup current code, copy new *.mjs/VERSION/README over. bin/ + cache untouched. */
@@ -189,6 +220,7 @@ export async function updateYtDlp({ home, log = () => {} }) {
     if (bundled && process.platform === 'win32') {
       const tmp = `${bin}.tmp-${Date.now()}`;
       await downloadTo('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', tmp);
+      assertSha256(tmp, await fetchYtDlpExpected('yt-dlp.exe'), 'yt-dlp.exe');
       fs.renameSync(tmp, bin);
       log(`yt-dlp (bundled) ${before} -> ${binVersion(bin)}`);
     } else {
@@ -253,6 +285,8 @@ export async function maybeAutoUpdate({ home, force = false, dryCheck = false, l
         const zip = path.join(home, `wavy-terminal-${rel.version}.zip`);
         say(`Downloading Wavy Terminal ${rel.version}…`);
         await downloadTo(rel.assetUrl, zip);
+        const sumText = await fetchChecksumText(rel.checksumUrl);
+        assertSha256(zip, (sumText.trim().split(/\s+/)[0] || ''), rel.assetName || 'release zip');
         await applyZipUpdate(zip, say);
         try { fs.unlinkSync(zip); } catch {}
         say(`✓ Updated to ${localVersion()} — restart Wavy Terminal to use it`);

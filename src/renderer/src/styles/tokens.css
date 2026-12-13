@@ -41,9 +41,10 @@
 
   /* type — Halden is the single family; its variable axis covers 100–900
      and its figures are tabular by default, so readouts stay aligned */
-  --font-sans: 'Halden', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-display: 'Halden', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Halden', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  --font-sans: 'Work Sans', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Work Sans', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-heading: 'Staatliches', 'Work Sans', 'Segoe UI', sans-serif;
+  --font-mono: 'Work Sans', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
 
   /* layout */
   --titlebar-h: 44px;

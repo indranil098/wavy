@@ -3,6 +3,8 @@ import type { LyricLine, LyricWord } from '../../shared/types';
 import {
   UA,
   cleanTitle,
+  levenshtein,
+  matchKey,
   parseLrc,
   parseTtml,
   similarity,
@@ -10,6 +12,7 @@ import {
   type LyricsSource
 } from './lyricsUtil';
 import { fetchYouTubeMusicLyrics } from './youtubeLyrics';
+import { isAllowedReplyUrl } from '../egress';
 
 /**
  * A lyric source that stops answering must not hold the chain open: the card's
@@ -67,12 +70,36 @@ interface KugouSong {
 interface KugouCandidate {
   id: string;
   accesskey: string;
+  song?: string;
+  singer?: string;
 }
 
 async function kugouJson(url: string): Promise<unknown> {
   const res = await fetchT(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`kugou ${res.status}`);
   return res.json();
+}
+
+/** True only when a KuGou title is the requested song — a keyword search otherwise returns neighbours. */
+function sameSongTitle(found: string | undefined, wanted: string): boolean {
+  if (!found) return false;
+  const a = matchKey(found);
+  const b = matchKey(wanted);
+  if (!a || !b) return false;
+  return 1 - levenshtein(a, b) / Math.max(a.length, b.length) >= 0.8;
+}
+
+/** KRC credit / header lines ("Lyrics by：…", "Composed by：…", "Title - Artist") are not lyrics. */
+const KRC_CREDIT = /^(lyrics?|composed?|written|produced|arranged|music|lyricist|composer|arranger)\s*(by)?\s*[:：]/i;
+
+/** KuGou files carry credit lines and often a leading "Title - Artist" banner; neither is a lyric. */
+function dropKugouHeader(lines: LyricLine[], title: string): LyricLine[] {
+  const body = lines.filter((l) => !KRC_CREDIT.test(l.text));
+  const first = body[0];
+  if (first && first.text.includes(' - ') && sameSongTitle(first.text.split(' - ')[0], title)) {
+    return body.slice(1);
+  }
+  return body;
 }
 
 function parseKrc(text: string): LyricLine[] {
@@ -91,7 +118,7 @@ function parseKrc(text: string): LyricLine[] {
     }
     if (words.length < 1) continue;
     const text2 = words.map((w) => w.text).join('').trim();
-    if (!text2) continue;
+    if (!text2 || KRC_CREDIT.test(text2)) continue;
     lines.push({ time: words[0].start / 1000, text: text2, words });
   }
   return lines;
@@ -128,9 +155,9 @@ const kugou: LyricsSource = {
       songs = [];
     }
 
-    const sorted = [...songs].sort(
-      (a, b) => (durS ? Math.abs(a.duration - durS) : 0) - (durS ? Math.abs(b.duration - durS) : 0)
-    );
+    const sorted = songs
+      .filter((s) => sameSongTitle(s.songname, title))
+      .sort((a, b) => (durS ? Math.abs(a.duration - durS) : 0) - (durS ? Math.abs(b.duration - durS) : 0));
     let candidates: KugouCandidate[] = [];
     for (const song of sorted.slice(0, 4)) {
       if (durS && Math.abs(song.duration - durS) > 8) continue;
@@ -150,7 +177,11 @@ const kugou: LyricsSource = {
           'https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=' + encodeURIComponent(keyword);
         if (durS) url += '&duration=' + durS * 1000;
         const j = (await kugouJson(url)) as { candidates?: KugouCandidate[] };
-        candidates = j.candidates ?? [];
+        // a candidate naming a different song is a wrong track — never show its lyrics.
+        // KuGou sometimes swaps song/singer on third-party entries, so either field may hold the title.
+        candidates = (j.candidates ?? []).filter(
+          (c) => (!c.song && !c.singer) || sameSongTitle(c.song, title) || sameSongTitle(c.singer, title)
+        );
       } catch {
         /* fall through */
       }
@@ -162,7 +193,7 @@ const kugou: LyricsSource = {
           `https://lyrics.kugou.com/download?fmt=krc&charset=utf8&client=pc&ver=1&id=${c.id}&accesskey=${encodeURIComponent(c.accesskey)}`
         )) as { content?: string };
         if (j.content) {
-          const parsed = parseKrc(decryptKrc(j.content));
+          const parsed = dropKugouHeader(parseKrc(decryptKrc(j.content)), title);
           if (parsed.length) return parsed;
         }
       } catch {
@@ -173,7 +204,7 @@ const kugou: LyricsSource = {
           `https://lyrics.kugou.com/download?fmt=lrc&charset=utf8&client=pc&ver=1&id=${c.id}&accesskey=${encodeURIComponent(c.accesskey)}`
         )) as { content?: string };
         if (j.content) {
-          const parsed = parseLrc(Buffer.from(j.content, 'base64').toString('utf8'));
+          const parsed = dropKugouHeader(parseLrc(Buffer.from(j.content, 'base64').toString('utf8')), title);
           if (parsed.length) return parsed;
         }
       } catch {
@@ -230,7 +261,8 @@ const binimum: LyricsSource = {
       const hit = rankBinimum(await binimumSearch(q), q);
       if (!hit) return null;
       const url = hit.lyricsUrl ?? (hit.isrc ? `https://lrc.red/s/${hit.isrc}.ttml` : null);
-      if (!url) return null;
+      // lyricsUrl comes from a remote index — fetch only egress-allowed URLs
+      if (!url || !isAllowedReplyUrl(url)) return null;
       const res = await fetchT(url, { headers: { 'User-Agent': UA } });
       if (!res.ok) return null;
       const raw = await res.text();

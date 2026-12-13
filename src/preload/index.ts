@@ -1,4 +1,5 @@
 import type { Track, QualityInfo } from '../shared/types';
+import type { ImportedPlaylist, ImportProgress } from '../shared/imported';
 import type { AuthAccount } from '../shared/account';
 import type { UpdaterEvent } from '../main/updater';
 import electronRenderer from 'electron/renderer';
@@ -71,6 +72,7 @@ contextBridge.exposeInMainWorld('wavy', {
       recents?: Track[];
       likes?: Record<string, boolean>;
       likedTracks?: Track[];
+      importedPlaylists?: ImportedPlaylist[];
       session?: { queue: Track[]; index: number } | null;
       settings?: {
         streamSource?: string;
@@ -81,6 +83,24 @@ contextBridge.exposeInMainWorld('wavy', {
       };
     }
   ) => ipcRenderer.invoke('wavy:library:patch', patch),
+  /** Library → Import Your Music: paste a YouTube Music / Spotify link, get the stored playlist */
+  importAdd: (url: string) => ipcRenderer.invoke('wavy:import:add', url) as Promise<ImportedPlaylist>,
+  importDownload: (playlistId: string, videoIds?: string[]) =>
+    ipcRenderer.invoke('wavy:import:download', playlistId, videoIds) as Promise<{
+      started: boolean;
+      pending: number;
+    }>,
+  importDownloadCancel: (playlistId: string) =>
+    ipcRenderer.invoke('wavy:import:download-cancel', playlistId) as Promise<boolean>,
+  importRemove: (playlistId: string) =>
+    ipcRenderer.invoke('wavy:import:remove', playlistId) as Promise<ImportedPlaylist[]>,
+  importOpenFolder: (playlistId: string) =>
+    ipcRenderer.invoke('wavy:import:open-folder', playlistId) as Promise<string>,
+  onImportProgress: (cb: (info: ImportProgress) => void) => {
+    const handler = (_e: unknown, info: ImportProgress) => cb(info);
+    ipcRenderer.on('wavy:import-progress', handler);
+    return () => ipcRenderer.removeListener('wavy:import-progress', handler);
+  },
   addonProbe: (address: string) => ipcRenderer.invoke('wavy:addon:probe', address),
   atmosStatus: () => ipcRenderer.invoke('wavy:atmos:status'),
   imgdata: (url: string) => ipcRenderer.invoke('wavy:imgdata', url),

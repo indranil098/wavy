@@ -1,8 +1,8 @@
-import { ipcMain, BrowserWindow, net, app, shell } from 'electron';
+import { ipcMain, BrowserWindow, net, app } from 'electron';
 import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
-import { loadLibrary, getLibrary, patchLibrary } from './library';
+import { ensureLibraryLoaded, getLibrary, patchLibrary } from './library';
 import { probeAddon } from './addons';
 import { detectAtmos } from './atmos';
 import type { AddonRef } from '../shared/addons';
@@ -17,7 +17,17 @@ import {
 } from './providers/auth';
 import { fetchHomeMore, fetchHomePage, fetchRadio, getCollectionPage, getPlaylistTracks, getPlaylistPreview, getMoods, getMoodPlaylist, isSignedIn, getSearchSuggestions, lookupVideoMetadata, probeSession, resetFeedSession, searchEverything, streamCache } from './providers/youtube';
 import { runAnalysis, getAnalysis } from './analysis/analyzer';
+import { resolveImportLink, removeImportedPlaylist } from './importService';
+import {
+  startImportDownload,
+  cancelImportDownload,
+  removeImportedFiles,
+  openImportedFolder
+} from './importedDownloads';
 import { checkForUpdate, installUpdate } from './updater';
+import { fetchImageDataUrl } from './imgdata';
+import { withTrustedSenderGuard } from './trustedSender';
+import { openExternalHttps } from './windowGuards';
 import { logError, mainLog } from './log';
 import { setMediaToolbarState, setNowPlaying } from './taskbar';
 import type { Track } from '../shared/types';
@@ -27,6 +37,9 @@ import type { FeedItem, FeedSection, MoodItem } from '../shared/feed';
 const OPUS_FETCH_TIMEOUT_MS = 20_000;
 
 export function registerIpc() {
+  // Every channel registered below refuses senders that are not the main
+  // window (see trustedSender.ts) — the bridge is main-only by construction.
+  withTrustedSenderGuard(() => {
   /**
    * Session probing is expensive (a fresh Innertube per call) and every renderer
    * reload asks. Cache the verdict briefly, and never wipe the stored bundle on
@@ -292,9 +305,17 @@ export function registerIpc() {
       input: { videoId: string; pcm: Float32Array; sampleRate: number; durationSec?: number }
     ) => {
       const pcm = Float32Array.from(input.pcm ?? []);
-      if (!pcm.length || !input.sampleRate) return null;
-      const dur = input.durationSec ?? pcm.length / input.sampleRate;
-      return runAnalysis(String(input.videoId ?? ''), pcm, input.sampleRate, dur);
+      const rate = Number(input.sampleRate ?? 0);
+      // Bound the work per call: a 15-minute mono track at 44.1 kHz is
+      // ~40M samples; anything beyond that, an implausible rate, or a
+      // malformed id is refused rather than analysed.
+      const MAX_PCM_SAMPLES = 44_100 * 60 * 15;
+      const videoId = String(input.videoId ?? '');
+      if (!pcm.length || !(rate >= 8_000 && rate <= 192_000) || pcm.length > MAX_PCM_SAMPLES) return null;
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(videoId)) return null;
+      const rawDur = Number(input.durationSec ?? NaN);
+      const dur = Number.isFinite(rawDur) && rawDur > 0 ? Math.min(rawDur, 900) : pcm.length / rate;
+      return runAnalysis(videoId, pcm, rate, dur);
     }
   );
   ipcMain.handle('wavy:analysis:get', (_e, videoId: string) => getAnalysis(String(videoId ?? '')));
@@ -404,7 +425,9 @@ export function registerIpc() {
   );
 
   ipcMain.handle('wavy:library:get', () => {
-    loadLibrary();
+    // once per session — reloading here would revert patches still inside
+    // patchLibrary's debounce window (see ensureLibraryLoaded)
+    ensureLibraryLoaded();
     return getLibrary();
   });
 
@@ -412,6 +435,28 @@ export function registerIpc() {
     'wavy:library:patch',
     (_e, patch: { recents?: Track[]; likes?: Record<string, boolean>; session?: { queue: Track[]; index: number } | null; settings?: { streamSource?: string; losslessBase?: string; addons?: AddonRef[] } }) =>
       patchLibrary(patch)
+  );
+
+  // Library → Import Your Music: a pasted YouTube Music / Spotify link becomes
+  // a stored playlist of playable (audio-only) tracks; the download handlers
+  // save those tracks' audio files for offline playback.
+  ipcMain.handle('wavy:import:add', (_e, url: string) => resolveImportLink(String(url ?? '')));
+  ipcMain.handle('wavy:import:download', (_e, playlistId: string, videoIds?: string[]) =>
+    startImportDownload(
+      String(playlistId ?? ''),
+      Array.isArray(videoIds) ? videoIds.map((v) => String(v ?? '')).filter(Boolean) : undefined
+    )
+  );
+  ipcMain.handle('wavy:import:download-cancel', (_e, playlistId: string) =>
+    cancelImportDownload(String(playlistId ?? ''))
+  );
+  ipcMain.handle('wavy:import:remove', async (_e, playlistId: string) => {
+    const id = String(playlistId ?? '');
+    await removeImportedFiles(id);
+    return removeImportedPlaylist(id);
+  });
+  ipcMain.handle('wavy:import:open-folder', (_e, playlistId: string) =>
+    openImportedFolder(String(playlistId ?? ''))
   );
 
   // vet a pasted manifest before it reaches the library, so a bad address is a
@@ -430,11 +475,9 @@ export function registerIpc() {
       imgCache.set(url, hit);
       return hit;
     }
-    const res = await net.fetch(url);
-    if (!res.ok) throw new Error(`imgdata ${res.status}`);
-    const ct = res.headers.get('content-type') ?? 'image/jpeg';
-    const buf = Buffer.from(await res.arrayBuffer());
-    const dataUrl = `data:${ct};base64,${buf.toString('base64')}`;
+    // Policy (public hosts only, capped, magic-byte sniffed, redirects
+    // re-checked) lives in imgdata.ts — this handler is only the cache.
+    const dataUrl = await fetchImageDataUrl(url);
     imgCache.set(url, dataUrl);
     while (imgCache.size > IMG_CACHE_CAP) {
       const oldest = imgCache.keys().next().value;
@@ -481,12 +524,7 @@ export function registerIpc() {
   // the update popup's "view on GitHub" link lands here: https only, so a
   // compromised renderer can never ask the shell to open file:// or smb://
   ipcMain.on('wavy:open-external', (_e, url: unknown) => {
-    if (typeof url !== 'string') return;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(url);
-    } catch {
-      /* not a URL — nothing to open */
-    }
+    if (typeof url === 'string') openExternalHttps(url);
+  });
   });
 }

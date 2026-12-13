@@ -1,13 +1,18 @@
 import { app, BrowserWindow, Menu, protocol, net, type BrowserWindow as ElectronBrowserWindow } from 'electron';
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, statSync, createReadStream } from 'node:fs';
+import { extname } from 'node:path';
+import { Readable } from 'node:stream';
+import { findDownloadedFilePath } from './importedDownloads';
+import { mimeForAudioExtension } from '../shared/imported';
 import { registerIpc } from './ipc';
 import { installThumbnailToolbar } from './taskbar';
 import { initUpdater, installUpdate, observeUpdater, updaterAvailable } from './updater';
 import { createSplash, type Splash } from './splash';
 import { pipIsOpen, preparePipQuit, registerPipIpc } from './pip';
 import { getStream, streamCache } from './providers/youtube';
+import { noteHostFailure, noteHostResult } from './providers/streamSources';
 import { rerouteOnFailure } from './resolver';
 import { initAuth } from './providers/auth';
 import { flushLibrary } from './library';
@@ -15,6 +20,8 @@ import { initDiscordRpc, registerDiscordIpc, shutdownDiscordRpc } from './discor
 import { shutdownAnalysis } from './analysis/analyzer';
 import { getMime, setMime, invalidateMime } from './mimeCache';
 import { installFetchLimits } from './net';
+import { markTrustedSender, withTrustedSenderGuard } from './trustedSender';
+import { guardAppWindow } from './windowGuards';
 import type { QualityInfo } from '../shared/types';
 
 // Before anything reaches YouTube: Node's fetch caps response headers at
@@ -99,8 +106,9 @@ protocol.registerSchemesAsPrivileged([
       // createMediaElementSource needs CORS-clean access for Web Audio —
       // without `corsEnabled` the graph captures the element and outputs
       // silence (a known Chromium behaviour for non-CORS custom schemes)
-      corsEnabled: true,
-      bypassCSP: true
+      corsEnabled: true
+      // No bypassCSP: the app's own CSP already allows wavy-stream media,
+      // and exempting the scheme from CSP would exempt it everywhere.
     }
   }
 ]);
@@ -151,16 +159,20 @@ function createWindow(): { win: BrowserWindowType; ready: Promise<void> } {
     title: 'Wavy',
     icon: join(import.meta.dirname, '../../resources/icon.ico'),
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.mjs'),
+      preload: join(import.meta.dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       // a music player's visuals must keep animating when unfocused
       backgroundThrottling: false
     }
   });
 
   mainWin = win;
+  // The only window trusted to use the wavy: bridge, and pinned to the
+  // app's own pages (see windowGuards.ts).
+  markTrustedSender(win.webContents);
+  guardAppWindow(win, join(import.meta.dirname, '../renderer'));
   win.on('closed', () => {
     if (mainWin === win) mainWin = null;
   });
@@ -317,12 +329,78 @@ app.whenReady().then(() => {
   initAuth();
   registerIpc();
   registerPipIpc();
-  registerDiscordIpc();
+  withTrustedSenderGuard(() => registerDiscordIpc());
   initDiscordRpc();
+
+  /**
+   * A song saved by Import Your Music plays from disk — no network, no
+   * expiring URL — with the range support the media element needs to seek.
+   */
+  /**
+   * CORS for wavy-stream responses: echo only our own origins (the dev
+   * server, or 'null' for the packaged file:// page). A wildcard would let
+   * any framed context that reaches the scheme read the stream; ours are
+   * the only windows that load it, and this keeps it that way.
+   */
+  function streamCorsOrigin(req: Request): string | null {
+    const origin = req.headers.get('origin');
+    if (!origin || origin === 'null') return 'null';
+    const devOrigin = process.env.ELECTRON_RENDERER_URL;
+    if (devOrigin && origin.startsWith(devOrigin)) return origin;
+    return null;
+  }
+  function streamCors(req: Request): Record<string, string> {
+    const origin = streamCorsOrigin(req);
+    return {
+      ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}),
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': 'Range, Content-Type'
+    };
+  }
+
+  function serveLocalAudio(req: Request, filePath: string): Response {
+    const size = statSync(filePath).size;
+    const cors = streamCors(req);
+    const headers = new Headers(cors);
+    headers.set('content-type', mimeForAudioExtension(extname(filePath)));
+    headers.set('accept-ranges', 'bytes');
+    const range = req.headers.get('range')?.match(/bytes=(\d*)-(\d*)/);
+    let start = 0;
+    let end = size - 1;
+    let status = 200;
+    if (range) {
+      if (range[1]) start = Number(range[1]);
+      if (range[2]) end = Number(range[2]);
+      if (range[1] && !range[2]) end = size - 1;
+      if (!range[1] && range[2]) {
+        // suffix range: the last N bytes
+        start = Math.max(0, size - Number(range[2]));
+        end = size - 1;
+      }
+      if (start >= size || end < start) {
+        headers.set('content-range', `bytes */${size}`);
+        headers.set('content-length', '0');
+        return new Response(null, { status: 416, headers });
+      }
+      start = Math.min(start, Math.max(0, size - 1));
+      end = Math.min(end, size - 1);
+      status = 206;
+      headers.set('content-range', `bytes ${start}-${end}/${size}`);
+    }
+    headers.set('content-length', String(end - start + 1));
+    const body = Readable.toWeb(createReadStream(filePath, { start, end })) as unknown as BodyInit;
+    return new Response(body, { status, headers });
+  }
 
   protocol.handle('wavy-stream', async (req) => {
     const videoId = new URL(req.url).pathname.replace(/^\//, '');
     if (!videoId) return new Response('bad request', { status: 400 });
+
+    const localFile = findDownloadedFilePath(videoId);
+    if (localFile) {
+      console.log(`[wavy-stream] ${videoId} local=${localFile}`);
+      return serveLocalAudio(req, localFile);
+    }
 
     // multi-source: resolveAny may have cached a Monochrome/JioSaavn URL —
     // only fall back to the YouTube resolver when the cache is cold
@@ -339,12 +417,9 @@ app.whenReady().then(() => {
     if (range) headers.Range = range;
 
     // Also: `createMediaElementSource` needs CORS headers on the response or
-    // the Web Audio graph captures the element and outputs silence.
-    const cors = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-      'Access-Control-Allow-Headers': 'Range, Content-Type'
-    };
+    // the Web Audio graph captures the element and outputs silence. Only
+    // our own origins are echoed back (see streamCors).
+    const cors = streamCors(req);
 
     // A cached URL that has quietly died can leave the socket hanging open
     // instead of answering 403. Without a deadline the media element sits on
@@ -368,22 +443,36 @@ app.whenReady().then(() => {
       }
     }
 
+    // A range that starts past byte 0 is an offset into the OLD file. A reroute
+    // can only restart at byte 0 of the new one, so such a request is answered
+    // with a failure and the renderer reopens the new source at its position.
+    const midFile = !!range && !/^bytes=0*-/.test(range);
+
     const res = await fetchUpstream(stream.url, { headers });
     // the URL is dead, not merely unhappy — reroute discards it before asking
     // for a new one, so this cannot re-serve the same corpse
-    if (!res) return dead(stream, 'timeout');
+    if (!res) return dead(stream, 'timeout', midFile);
     console.log(`[wavy-stream] ${videoId} upstream=${res.status} ct=${res.headers.get('content-type')} host=${new URL(stream.url).host} range=${range ?? '-'}`);
 
     // Any upstream failure is a dead source: never hand its error body to the
     // media pipeline (a 429 JSON page was being served as audio). Invalidate and
     // cascade once, then give up with a real error status.
-    if (res.status >= 400) return dead(stream, String(res.status));
+    if (res.status >= 400) return dead(stream, String(res.status), midFile);
 
     return typedAudio(res, videoId, stream.quality?.codec, range, cors);
 
     /** Invalidate, pick the next source, restart from byte 0, or give up. */
-    async function dead(prev: NonNullable<ReturnType<typeof cachedStream>>, why: string) {
+    async function dead(
+      prev: NonNullable<ReturnType<typeof cachedStream>>,
+      why: string,
+      midFile: boolean
+    ) {
       console.log(`[wavy-stream] ${why} from ${prev.source ?? 'youtube'} → rerouting`, videoId);
+      // Mid-play failures feed the host breaker too; otherwise a replay asks the
+      // same dead host again and again.
+      const status = Number(why);
+      if (Number.isFinite(status)) noteHostResult(prev.url, status);
+      else noteHostFailure(prev.url, true);
       const fresh = await rerouteOnFailure(videoId, prev.source);
       const updated = fresh ? streamCache.get(videoId) : null;
       if (!updated) {
@@ -405,6 +494,10 @@ app.whenReady().then(() => {
       );
       // the source (and often the codec) changed — the old sniff no longer applies
       invalidateMime(videoId);
+      if (midFile) {
+        void retry.body?.cancel();
+        return new Response('source changed', { status: 503, headers: cors });
+      }
       return typedAudio(retry, videoId, updated.quality?.codec, undefined, cors);
     }
   });
@@ -526,42 +619,6 @@ app.on('before-quit', () => {
   flushLibrary();
 });
 
-// CI/dev smoke test: verify search → PO token → full-range streaming, then exit.
-if (process.env.WAVY_SMOKE) {
-  void app.whenReady().then(() => {
-    setTimeout(async () => {
-      try {
-        const { search, getStream } = await import('./providers/youtube');
-        const tracks = await search('daft punk one more time');
-        console.log('[smoke] tracks:', tracks.length);
-        if (!tracks.length) throw new Error('no tracks');
-        const s = await getStream(tracks[0].videoId);
-        if (!s) throw new Error('no stream');
-        console.log('[smoke] quality:', JSON.stringify(s.quality), '| pot:', s.url.includes('pot='));
-        // byte-level inspection across several tracks
-        for (const t of tracks.slice(0, 6)) {
-          try {
-            const st = await getStream(t.videoId);
-            if (!st) { console.log(`[smoke] ${t.videoId} resolve=NULL (${t.title.slice(0, 30)})`); continue; }
-            const r = await net.fetch(st.url, { headers: { range: 'bytes=0-255' } });
-            const buf = new Uint8Array(await r.arrayBuffer());
-            const hex = Array.from(buf.slice(0, 20), (b) => b.toString(16).padStart(2, '0')).join(' ');
-            console.log(`[smoke] ${t.videoId} q=${st.quality.bitrate}k status=${r.status} ct=${r.headers.get('content-type')} first20=${hex} (${t.title.slice(0, 30)})`);
-          } catch (e) {
-            console.log(`[smoke] ${t.videoId} bytecheck failed: ${String(e).slice(0, 80)}`);
-          }
-        }
-        for (const spec of ['bytes=0-1023', 'bytes=2000000-2000999', 'bytes=5000000-5000999']) {
-          if (!s) break;
-          const r = await net.fetch(s.url, { headers: { range: spec } });
-          console.log('[smoke]', spec, '→', r.status);
-        }
-        console.log('[smoke] DONE');
-      } catch (err) {
-        console.error('[smoke] FAILED:', err);
-      } finally {
-        app.quit();
-      }
-    }, 1500);
-  });
-}
+// (The old WAVY_SMOKE block was removed in the Dec 2026 hardening pass:
+// an env flag that runs searches and byte-checks streams on launch is a
+// debugging backdoor in a shipped binary. Smoke coverage lives in tests.)

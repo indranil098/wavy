@@ -2,7 +2,10 @@
 #
 #   git tag v0.2.0 && git push origin v0.2.0
 #
-# Each OS job builds a signed-off installer and `--publish always` uploads it
+# Actions are pinned by full commit SHA (Dependabot keeps them current) so a
+# re-tagged upstream release can never silently change what runs here.
+#
+# Each OS job builds an installer and `--publish always` uploads it
 # to the GitHub Release for the tag (creating it as a draft first, so nothing
 # goes live until every platform has uploaded). electron-updater on user
 # machines reads the generated latest.yml from that release and offers the
@@ -26,9 +29,9 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         with:
           node-version: 22
           cache: npm
@@ -46,9 +49,22 @@ jobs:
         run: npx electron-builder --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # auto-update on macOS needs signed apps; CI has no signing identity.
-          # Disable discovery so the dmg still builds — Windows (NSIS) and
-          # Linux (AppImage) auto-update fine unsigned.
+          # Signing is wired but opt-in via repo secrets: set MAC_CSC_LINK /
+          # MAC_CSC_KEY_PASSWORD / APPLE_TEAM_ID (and WIN_CSC_LINK /
+          # WIN_CSC_KEY_PASSWORD on Windows) and electron-builder signs and
+          # notarizes. Unset secrets arrive empty, which electron-builder
+          # treats as "no certificate" — the build stays unsigned rather
+          # than failing. (macOS auto-update needs the signed build;
+          # Windows/Linux update fine unsigned.)
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          # No keychain identity exists on CI runners; with CSC_LINK unset
+          # this keeps discovery from failing the dmg build.
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
   # Wavy Terminal ships as release zips (wavy-terminal-<ver>-win-x64.zip and
@@ -67,9 +83,9 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         with:
           node-version: 22
 

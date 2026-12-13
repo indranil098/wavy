@@ -13,3 +13,7 @@ dev.log
 agent/
 skills-lock.json
 release/
+terminal/bin/*
+!terminal/bin/.gitkeep
+terminal/.backup-*/
+release-dist/

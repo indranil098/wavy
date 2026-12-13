@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Track, QualityInfo, LyricLine } from '../../shared/types';
+import type { ImportedPlaylist, ImportProgress } from '../../shared/imported';
 import { extendStation } from '../../shared/queueBuilder';
 import {
   appendToQueue,
@@ -323,6 +324,18 @@ interface PlayerStore {
   loadAccountPlaylists: (force?: boolean) => Promise<void>;
   /** add one song to one of the account's playlists */
   addToPlaylist: (playlistId: string, track: Track) => Promise<boolean>;
+  /** playlists pasted in via Library → Import Your Music (stored locally) */
+  importedPlaylists: ImportedPlaylist[];
+  importingLink: boolean;
+  /** the latest offline-download event per imported playlist, while it runs */
+  downloadJobs: Record<string, ImportProgress>;
+  /** resolve one pasted link (YouTube Music or Spotify) into a stored playlist */
+  importFromLink: (url: string) => Promise<ImportedPlaylist>;
+  removeImported: (playlistId: string) => Promise<void>;
+  /** save audio files for a playlist (all songs, or just [videoIds]) */
+  downloadImported: (playlistId: string, videoIds?: string[]) => Promise<void>;
+  cancelImportedDownload: (playlistId: string) => Promise<void>;
+  openImportedFolder: (playlistId: string) => Promise<void>;
   playRecents: (i: number) => void;
   clearRecents: () => void;
   suggest: (q: string) => void;
@@ -547,6 +560,22 @@ const collectionCache = new Map<string, { page: CollectionPage; at: number }>();
 const collectionInflight = new Map<string, Promise<CollectionPage>>();
 
 function loadCollectionPage(id: string, force = false): Promise<CollectionPage> {
+  // Imported playlists are stored locally (Library → Import Your Music):
+  // their page is the stored record, no round trip to YouTube needed.
+  if (id.startsWith('imp_')) {
+    const local = useStore.getState().importedPlaylists.find((p) => p.id === id);
+    if (local) {
+      return Promise.resolve({
+        id: local.id,
+        kind: 'playlist',
+        title: local.title,
+        subtitle: local.subtitle ?? 'Imported playlist',
+        thumb: local.thumb,
+        tracks: local.tracks,
+        sections: []
+      } as CollectionPage);
+    }
+  }
   const hit = collectionCache.get(id);
   if (!force && hit && Date.now() - hit.at < COLLECTION_TTL) return Promise.resolve(hit.page);
   const flying = collectionInflight.get(id);
@@ -927,6 +956,43 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const ok = await window.wavy.accountPlaylistAdd(playlistId, track.videoId).catch(() => false);
     if (!ok) set({ error: 'Could not add that song to the playlist.' });
     return ok;
+  },
+
+  importedPlaylists: [],
+  importingLink: false,
+  downloadJobs: {},
+
+  importFromLink: async (url) => {
+    if (!window.wavy.importAdd) throw new Error('Imports are not available in this preview.');
+    set({ importingLink: true });
+    try {
+      const playlist = await window.wavy.importAdd(url);
+      set((s) => ({
+        importedPlaylists: [playlist, ...s.importedPlaylists.filter((p) => p.id !== playlist.id)]
+      }));
+      return playlist;
+    } finally {
+      set({ importingLink: false });
+    }
+  },
+
+  removeImported: async (playlistId) => {
+    if (!window.wavy.importRemove) return;
+    const list = await window.wavy.importRemove(playlistId);
+    set({ importedPlaylists: list });
+  },
+
+  downloadImported: async (playlistId, videoIds) => {
+    if (!window.wavy.importDownload) return;
+    await window.wavy.importDownload(playlistId, videoIds).catch(() => undefined);
+  },
+
+  cancelImportedDownload: async (playlistId) => {
+    await window.wavy.importDownloadCancel?.(playlistId).catch(() => undefined);
+  },
+
+  openImportedFolder: async (playlistId) => {
+    await window.wavy.importOpenFolder?.(playlistId).catch(() => undefined);
   },
 
   playRecents: (i) => {
@@ -1720,6 +1786,7 @@ void (async () => {
       likes: migrated,
       recents,
       likedTracks,
+      importedPlaylists: Array.isArray(lib.importedPlaylists) ? lib.importedPlaylists : [],
       hydrated: true,
     };
     if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
@@ -1982,10 +2049,10 @@ function swapSource(videoId: string, onSettled?: (ok: boolean) => void): boolean
  * swap is already in flight): the cache-busting URL makes the protocol
  * handler serve the upgraded stream, so label and audio move together.
  */
-function reloadFrontAtPosition(videoId: string): void {
+function reloadFrontAtPosition(videoId: string, resume = false): void {
   const el = audio;
   const at = el.currentTime;
-  const wasPlaying = !el.paused;
+  const wasPlaying = resume || !el.paused;
   const onCan = (): void => {
     el.removeEventListener('canplay', onCan);
     if (useStore.getState().queue[useStore.getState().index]?.videoId !== videoId) return;
@@ -2077,6 +2144,41 @@ window.wavy.onDiscordJoinRequest?.((request) => {
   });
 }
 
+// Offline downloads for imported playlists report in from main; keep the
+// stored playlist (and the running job's progress) in step with disk.
+window.wavy.onImportProgress?.((info) => {
+  useStore.setState((s) => {
+    const downloadJobs = { ...s.downloadJobs, [info.playlistId]: info };
+    let importedPlaylists = s.importedPlaylists;
+    if (info.playlist) {
+      importedPlaylists = s.importedPlaylists.map((p) => (p.id === info.playlist!.id ? info.playlist! : p));
+    } else if (info.state === 'done' && info.videoId && info.downloads) {
+      const downloads = info.downloads;
+      importedPlaylists = s.importedPlaylists.map((p) =>
+        p.id === info.playlistId ? { ...p, downloads } : p
+      );
+    }
+    return { downloadJobs, importedPlaylists };
+  });
+});
+
+/**
+ * A reroute ends the dead request with an error, which errors the front deck
+ * that asked for it. Element errors inside this window belong to the reroute,
+ * not to the user — they must not read as "Playback failed".
+ */
+let rerouteArmedUntil = 0;
+const REROUTE_GRACE_MS = 10_000;
+
+/**
+ * The front deck errored on a dead source and the swap could not run: reopen the
+ * replacement at the same offset. An element that never errored just restarts.
+ */
+function recoverFrontAfterReroute(videoId: string): void {
+  if (audio.error) reloadFrontAtPosition(videoId, true);
+  else audio.currentTime = 0;
+}
+
 // The main process may reroute a dead source mid-play — keep the quality chip
 // honest, and restart the track when the source changed: a byte offset from a
 // different file is garbage (or instantly "ends").
@@ -2110,23 +2212,25 @@ window.wavy.onQuality?.(({ videoId, quality, rerouted, upgraded, upgrading }) =>
       return;
     }
     if (wasReroute && audio.src) {
-      // the replacement never opened: restart on the front deck, whose next
-      // request re-enters the protocol handler and gets the new source
-      audio.currentTime = 0;
-      useStore.setState({ time: 0, ...(quality ? { quality } : {}) });
+      // the replacement never opened: reopen it on the front deck at the same
+      // position, so the new source is requested through the protocol handler
+      recoverFrontAfterReroute(videoId);
+      if (quality) useStore.setState({ quality });
     }
   };
 
   if (rerouted && audio.src) {
+    rerouteArmedUntil = Date.now() + REROUTE_GRACE_MS;
     // Deck-swap to the replacement source AT THE SAME POSITION — resetting
     // to 0:00 here was the audible loop: every reroute restarted the song,
     // and a flaky source chain rerouted again a few seconds later.
     // The 0:00 fallback remains only when a swap can't run (mid-blend or a
     // swap already in flight), where restarting beats playing garbage from
     // a byte offset that belongs to a different file.
+    const frontErrored = !!audio.error;
     if (!swapSource(videoId, commitOnSettle(true))) {
-      audio.currentTime = 0;
-      patch.time = 0;
+      recoverFrontAfterReroute(videoId);
+      if (!frontErrored) patch.time = 0;
       if (quality) patch.quality = quality;
     }
   } else if (upgraded) {
@@ -2181,7 +2285,11 @@ for (const el of [decks[0].el, decks[1].el]) {
   });
   el.addEventListener('error', () => {
     if (!isFront(el)) return;
-    useStore.setState({ playing: false, loading: false, error: 'Playback failed — try again' });
+    // the reroute notice can land a beat after the error it causes; wait for it
+    setTimeout(() => {
+      if (!isFront(el) || Date.now() < rerouteArmedUntil) return;
+      useStore.setState({ playing: false, loading: false, error: 'Playback failed — try again' });
+    }, 400);
   });
 }
 

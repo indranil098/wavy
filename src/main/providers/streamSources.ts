@@ -6,6 +6,7 @@ import { artistOverlap, levenshtein, matchKey } from './lyricsUtil';
 import type { QualityInfo } from '../../shared/types';
 import type { AddonRef } from '../../shared/addons';
 import { DEFAULT_ADDONS } from '../../shared/addons';
+import { isAllowedReplyUrl, normaliseEgressBase } from '../egress';
 
 export interface ResolvedStream {
   url: string;
@@ -98,16 +99,15 @@ export function noteHostResult(url: string, status: number): void {
 /**
  * Record a transport failure — timeout, reset, dead DNS.
  *
- * A host that completes the TLS handshake and then never sends a byte is worse
- * than one answering 500: every lookup burns the whole timeout while the next
- * source sits unused. A hang therefore opens the breaker on the first hit;
- * ordinary errors still need two.
+ * A host that never sends a byte burns the whole timeout on every lookup, so a
+ * hang gets a shorter cooldown. It still needs two strikes: one slow response
+ * (a cold upstream cache) must not switch a configured instance off for minutes.
  */
 export function noteHostFailure(url: string, hang = false): void {
   const host = hostOf(url);
   const b = breakerFor(host);
   b.failures++;
-  if ((hang || b.failures >= BREAKER_THRESHOLD) && b.openUntil < Date.now()) {
+  if (b.failures >= BREAKER_THRESHOLD && b.openUntil < Date.now()) {
     // a hang is usually a dead origin behind a live edge, which comes back on
     // its own — retry sooner than a rate-limit ban would allow
     const cooldown = hang ? HANG_COOLDOWN_MS : BREAKER_COOLDOWN_MS;
@@ -221,15 +221,11 @@ export function endpointFromEntry(entry: unknown): MonoEndpoint | null {
   if (!entry || typeof entry !== 'object') return null;
   const e = entry as { type?: unknown; base?: unknown };
   if (typeof e.base !== 'string') return null;
-  const base = e.base.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(base)) return null;
-  let host: string;
-  try {
-    host = new URL(base).host;
-  } catch {
-    return null;
-  }
-  if (MONO_BLOCKED.test(host)) return null;
+  // One egress policy for every base main will fetch: public https hosts
+  // only (http loopback needs the explicit dev opt-in in ../egress).
+  const base = normaliseEgressBase(e.base);
+  if (!base) return null;
+  if (MONO_BLOCKED.test(new URL(base).hostname)) return null;
   return { base, dialect: e.type === 'monochrome' ? 'monochrome' : 'hifi' };
 }
 
@@ -782,9 +778,13 @@ async function addonJson(url: string): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetch(url, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(6000)
+      // add-on search usually answers in ~1s, but cold upstream lookups spike past 6s
+      signal: AbortSignal.timeout(10000)
     });
     noteHostResult(url, res.status);
+    // a rejected key/path (403) is a failing instance, not a passing lookup —
+    // count it, or every play re-asks a dead add-on first
+    if (res.status === 401 || res.status === 403) noteHostFailure(url);
     if (!res.ok) {
       console.log(`[wavy] addon ${hostOf(url)} ${res.status}`);
       return null;
@@ -998,7 +998,9 @@ async function addonStreamProbe(
 
 function replyUrl(reply: Record<string, unknown> | null): string | null {
   const url = reply ? text(reply.url) : '';
-  return /^https?:\/\//i.test(url) ? url : null;
+  // An add-on's answer is remote data: only hand main a URL the egress
+  // policy allows (public https, or opted-in local http) to fetch.
+  return isAllowedReplyUrl(url) ? url : null;
 }
 
 /**
@@ -1018,7 +1020,7 @@ export async function addonResolve(
   const query = searchQuery(track);
   for (const addon of addons) {
     if (!addon?.enabled) continue;
-    const base = (addon.base ?? '').replace(/\/+$/, '');
+    const base = normaliseEgressBase(addon.base);
     if (!base || hostDown(base)) continue;
     const settings = addon.settings ?? {};
     const body = await addonJson(addonRequestUrl(base, '/search', { q: query, limit: '20', ...settings }));

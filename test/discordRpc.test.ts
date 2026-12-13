@@ -113,6 +113,8 @@ beforeEach(async () => {
   vi.resetModules();
   vaultDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wavy-vault-'));
   vi.stubEnv('WAVY_DISCORD_VAULT_DIR', vaultDir);
+  // CI has no OS keystore; the plaintext vault is the explicit dev opt-in.
+  vi.stubEnv('WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT', '1');
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => ({
@@ -193,6 +195,9 @@ describe('buildActivity', () => {
 
 describe('token vault', () => {
   it('round-trips the secret and tokens, and sign-out keeps the secret', () => {
+    // The plaintext vault is a dev/test-only opt-in (no OS keystore in CI);
+    // production refuses to store rather than writing base64 secrets.
+    vi.stubEnv('WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT', '1');
     expect(auth.hasClientSecret()).toBe(false);
     auth.setClientSecret('super-secret-value');
     expect(auth.getClientSecret()).toBe('super-secret-value');
@@ -208,6 +213,15 @@ describe('token vault', () => {
     auth.clearTokens();
     expect(auth.getTokens()).toBeNull();
     expect(auth.getClientSecret()).toBe('super-secret-value');
+  });
+
+  it('refuses to store credentials when no OS keystore is available', () => {
+    vi.stubEnv('WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT', '');
+    auth.setClientSecret('super-secret-value');
+    expect(auth.getClientSecret()).toBe('');
+    expect(auth.hasClientSecret()).toBe(false);
+    auth.setTokens({ accessToken: 'tok-1', refreshToken: 'ref-1', expiresAt: 123_456 });
+    expect(auth.getTokens()).toBeNull();
   });
 
   it('has no built-in secret filled yet (sign-in row stays hidden)', () => {

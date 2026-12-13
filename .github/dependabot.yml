@@ -1,0 +1,14 @@
+# Dependabot — keeps the pinned GitHub Actions SHAs and npm/tooling
+# dependencies from rotting in place. Version PRs are reviewed like any
+# other change; nothing auto-merges.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

@@ -1,4 +1,5 @@
 import type { Track, StreamInfo, LyricLine } from './types';
+import type { ImportedPlaylist, ImportProgress } from './imported';
 import type { FeedItem, MoodItem } from './feed';
 import type { AuthAccount } from './account';
 import type { UpdaterEvent } from '../main/updater';
@@ -145,6 +146,7 @@ declare global {
         recents: Track[];
         likes: Record<string, boolean>;
         likedTracks: Track[];
+        importedPlaylists?: ImportedPlaylist[];
         session: { queue: Track[]; index: number } | null;
         settings?: {
           streamSource?: string;
@@ -158,6 +160,7 @@ declare global {
         recents?: Track[];
         likes?: Record<string, boolean>;
         likedTracks?: Track[];
+        importedPlaylists?: ImportedPlaylist[];
         session?: { queue: Track[]; index: number } | null;
         settings?: {
           streamSource?: string;
@@ -169,6 +172,13 @@ declare global {
       }): Promise<unknown>;
       /** vet a pasted manifest; resolves with an error sentence when it cannot be installed */
       addonProbe(address: string): Promise<AddonProbe>;
+      /** Library → Import Your Music: resolve a pasted link into a stored playlist */
+      importAdd(url: string): Promise<ImportedPlaylist>;
+      importDownload(playlistId: string, videoIds?: string[]): Promise<{ started: boolean; pending: number }>;
+      importDownloadCancel(playlistId: string): Promise<boolean>;
+      importRemove(playlistId: string): Promise<ImportedPlaylist[]>;
+      importOpenFolder(playlistId: string): Promise<string>;
+      onImportProgress(cb: (info: ImportProgress) => void): () => void;
   atmosStatus(): Promise<AtmosStatus>;
       imgdata(url: string): Promise<string>;
       onQuality(

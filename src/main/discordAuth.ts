@@ -12,9 +12,13 @@ import path from 'node:path';
  * returned code is exchanged here for an access/refresh token pair.
  *
  * Everything sensitive lives in one small vault file in userData. Values are
- * encrypted with Electron's safeStorage (DPAPI on Windows) when available and
- * fall back to plain base64 only where no OS keystore exists (dev/test). The
- * client secret is never sent anywhere except Discord's token endpoints.
+ * encrypted with Electron's safeStorage (DPAPI on Windows/KWallet when
+ * available). Where no OS keystore exists the vault REFUSES to store — a
+ * base64 'encryption' fallback is just plaintext with extra steps, and a
+ * user-pasted client secret must never sit in a world-readable JSON file.
+ * The single exception is an explicit developer opt-in:
+ * WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT=1 (dev/test only). The client secret
+ * is never sent anywhere except Discord's token endpoints.
  */
 
 export interface DiscordTokens {
@@ -50,13 +54,31 @@ function vaultPath(): string {
   return path.join(vaultDir(), 'discord-vault.json');
 }
 
+function plaintextVaultAllowed(): boolean {
+  return process.env.WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT === '1';
+}
+
+let plaintextWarned = false;
+function warnPlaintextRefused(): void {
+  if (plaintextWarned) return;
+  plaintextWarned = true;
+  console.warn(
+    '[wavy] Discord vault: OS keystore unavailable — refusing to store credentials ' +
+      '(set WAVY_DISCORD_ALLOW_PLAINTEXT_VAULT=1 only for local development)'
+  );
+}
+
 export function encryptValue(plain: string): string {
   try {
     if (safeStorage?.isEncryptionAvailable?.()) {
       return 's1:' + safeStorage.encryptString(plain).toString('base64');
     }
   } catch {
-    /* fall through to the explicit non-encrypted marker */
+    /* fall through to the refusal below */
+  }
+  if (!plaintextVaultAllowed()) {
+    warnPlaintextRefused();
+    return '';
   }
   return 'b1:' + Buffer.from(plain, 'utf8').toString('base64');
 }
@@ -68,6 +90,9 @@ export function decryptValue(stored: string): string | null {
       return safeStorage.decryptString(Buffer.from(stored.slice(3), 'base64'));
     }
     if (stored.startsWith('b1:')) {
+      // Legacy plaintext entries are honoured only under the same explicit
+      // dev opt-in that writes them; otherwise the sign-in simply repeats.
+      if (!plaintextVaultAllowed()) return null;
       return Buffer.from(stored.slice(3), 'base64').toString('utf8');
     }
   } catch {

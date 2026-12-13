@@ -212,7 +212,7 @@ function EmptyState({
       : tab === 'playlists'
         ? {
             title: 'No playlists yet',
-            detail: 'Playlists saved in your YouTube Music library appear here.',
+            detail: 'Playlists saved in your YouTube Music library appear here — or paste a link in Import Your Music above.',
             action: 'Find music'
           }
         : tab === 'recent'
@@ -278,6 +278,11 @@ export function Library() {
   const playlistsState = useStore((s) => s.playlistsState);
   const loadAccountPlaylists = useStore((s) => s.loadAccountPlaylists);
   const authed = useStore((s) => s.auth.authed);
+  const importedPlaylists = useStore((s) => s.importedPlaylists);
+  const importingLink = useStore((s) => s.importingLink);
+  const importFromLink = useStore((s) => s.importFromLink);
+  const [importText, setImportText] = useState('');
+  const [importNotes, setImportNotes] = useState<Array<{ ok: boolean; text: string }>>([]);
 
   // open the tab from the account the moment it is asked for, not on boot, so
   // a signed-out first run never pays for a library request
@@ -286,8 +291,17 @@ export function Library() {
   }, [tab, authed, playlistsState, loadAccountPlaylists]);
 
   const playlistEntries: CollectionEntry[] = useMemo(
-    () =>
-      accountPlaylists
+    () => [
+      // pasted-in imports lead: they are the user's own additions, stored locally
+      ...importedPlaylists.map((p) => ({
+        id: p.id,
+        kind: 'playlist' as const,
+        title: p.title,
+        subtitle: `${p.source === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${p.tracks.length} ${p.tracks.length === 1 ? 'song' : 'songs'}${Object.keys(p.downloads).length ? ` · ${Object.keys(p.downloads).length} downloaded` : ''}`,
+        thumb: p.thumb,
+        count: p.tracks.length
+      })),
+      ...accountPlaylists
         // the library landing mixes playlists with artists, albums and profiles;
         // this tab is only the playlists, and the other kinds have their own tabs
         .filter((p) => p.kind === 'playlist')
@@ -300,8 +314,9 @@ export function Library() {
           subtitle: p.subtitle,
           thumb: p.thumb,
           count: 0
-        })),
-    [accountPlaylists]
+        }))
+    ],
+    [accountPlaylists, importedPlaylists]
   );
 
   const counts: Record<LibraryTab, number> = {
@@ -364,6 +379,27 @@ export function Library() {
   const mosaic = allTracks.slice(0, 4);
   const findMusic = () => setView('search');
 
+  /** One link per line; each resolves in turn (a Spotify playlist is a search per song). */
+  const onImport = async () => {
+    const links = importText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!links.length || importingLink) return;
+    const notes: Array<{ ok: boolean; text: string }> = [];
+    for (const link of links) {
+      try {
+        const playlist = await importFromLink(link);
+        notes.push({
+          ok: true,
+          text: `Imported “${playlist.title}” — ${playlist.tracks.length} ${playlist.tracks.length === 1 ? 'song' : 'songs'}${playlist.unmatched?.length ? ` (${playlist.unmatched.length} couldn't be matched on YouTube Music)` : ''}.`
+        });
+      } catch (err) {
+        const message = String(err).replace(/Error invoking remote method '[^']+': (?:Error: )?/, '');
+        notes.push({ ok: false, text: message.slice(0, 220) });
+      }
+      setImportNotes([...notes]);
+    }
+    if (notes.some((n) => n.ok)) setImportText('');
+  };
+
   return (
     <div className="page library-page">
       <header className="library-hero">
@@ -387,6 +423,47 @@ export function Library() {
           </div>
         )}
       </header>
+
+      <section className="library-import" aria-label="Import your music">
+        <div className="library-import-copy">
+          <h2>Import Your Music</h2>
+          <p>
+            Paste a YouTube Music or Spotify playlist, album or song link (one per line).
+            Songs are matched to their audio versions on YouTube Music and saved to your
+            Playlists — open one to download its audio for offline listening.
+          </p>
+        </div>
+        <div className="library-import-row">
+          <textarea
+            className="library-import-input"
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void onImport();
+            }}
+            placeholder={'https://music.youtube.com/playlist?list=…  or  https://open.spotify.com/playlist/…'}
+            rows={2}
+            disabled={importingLink}
+            aria-label="Playlist, album or song link"
+          />
+          <button className="btn-primary library-import-btn" onClick={() => void onImport()} disabled={importingLink || !importText.trim()}>
+            <Icon name="download" size={15} />
+            <span>{importingLink ? 'Importing…' : 'Import'}</span>
+          </button>
+        </div>
+        {importingLink && (
+          <p className="library-import-note">Reading the playlist and matching its songs — a long Spotify playlist can take a minute.</p>
+        )}
+        {importNotes.length > 0 && (
+          <ul className="library-import-notes" role="status">
+            {importNotes.map((note, i) => (
+              <li key={i} className={note.ok ? 'is-ok' : 'is-err'}>
+                {note.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="library-bar">
         <div className="library-tabs" role="tablist" aria-label="Library sections">
