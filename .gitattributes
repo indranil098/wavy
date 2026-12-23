@@ -1,0 +1,12 @@
+# The landing pages carry CSP hashes computed over exact inline bytes; keep
+# their line endings stable (LF) on every platform checkout so the hashes
+# verify on Linux, macOS and Windows alike.
+web/*.html text eol=lf
+web/**/*.html text eol=lf
+web/*.js text eol=lf
+web/**/*.js text eol=lf
+web/*.css text eol=lf
+web/**/*.css text eol=lf
+web/_headers text eol=lf
+web/.assetsignore text eol=lf
+web/*.json* text eol=lf
