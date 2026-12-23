@@ -27,7 +27,6 @@ const { contextBridge, ipcRenderer } = electronRenderer;
 contextBridge.exposeInMainWorld('wavy', {
   search: (query: string) => ipcRenderer.invoke('wavy:search', query),
   radio: (videoId: string) => ipcRenderer.invoke('wavy:radio', videoId),
-  opusUrl: (videoId: string) => ipcRenderer.invoke('wavy:opus-url', videoId),
   opusBytes: (videoId: string) => ipcRenderer.invoke('wavy:opus-bytes', videoId),
   analyze: (input: { videoId: string; pcm: Float32Array; sampleRate: number; durationSec?: number }) =>
     ipcRenderer.invoke('wavy:analysis', input),
@@ -40,6 +39,7 @@ contextBridge.exposeInMainWorld('wavy', {
     album?: string;
     duration?: number;
     provider?: string;
+    apiKey?: string;
   }) => ipcRenderer.invoke('wavy:lyrics', input),
   trackDurations: (videoIds: string[]) => ipcRenderer.invoke('wavy:track-durations', videoIds),
   trackMeta: (videoIds: string[]) => ipcRenderer.invoke('wavy:track-meta', videoIds),
@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('wavy', {
         streamSource?: string;
         losslessBase?: string;
         addons?: AddonRef[];
+        lyricsApiKey?: string;
         discordPresence?: boolean;
         discordClientId?: string;
       };

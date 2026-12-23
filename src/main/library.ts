@@ -27,6 +27,8 @@ export interface LibraryData {
     streamSource?: string;
     losslessBase?: string;
     addons?: AddonRef[];
+    /** BetterLyrics API key (optional), stored in the local library file */
+    lyricsApiKey?: string;
     /** Discord Rich Presence on/off (Settings → Connections) */
     discordPresence?: boolean;
     /** the user's own Discord application id, when they supplied one */
@@ -66,6 +68,13 @@ export function sanitiseDiscordClientId(input: unknown): string | undefined {
   return trimmed || undefined;
 }
 
+/** User-pasted provider API keys: trimmed and length-capped; empty clears. */
+export function sanitiseLyricsApiKey(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+  const trimmed = input.trim().slice(0, 256);
+  return trimmed || undefined;
+}
+
 /**
  * Add-ons are user-editable data, so a hand-edited or half-written list must
  * never reach a fetch: drop entries without a usable base and keep the shipped
@@ -78,7 +87,10 @@ export function sanitiseAddons(input: unknown): AddonRef[] {
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') continue;
     const entry = raw as Partial<AddonRef>;
-    const base = typeof entry.base === 'string' ? normaliseAddonBase(entry.base) : null;
+    const normalised = typeof entry.base === 'string' ? normaliseAddonBase(entry.base) : null;
+    // Install/probe and playback share one policy: public https only, unless
+    // the explicit local-sources dev opt-in is set (see ./egress.ts).
+    const base = normalised ? normaliseEgressBase(normalised) : null;
     if (!base || seen.has(base)) continue;
     seen.add(base);
     let host = base;
@@ -185,6 +197,7 @@ export function loadLibrary(): LibraryData {
       parsed.settings && typeof parsed.settings === 'object' ? {
         ...parsed.settings,
         addons: sanitiseAddons(parsed.settings.addons),
+        lyricsApiKey: sanitiseLyricsApiKey(parsed.settings.lyricsApiKey),
         discordPresence: parsed.settings.discordPresence === true,
         discordClientId: sanitiseDiscordClientId(parsed.settings.discordClientId),
         losslessBase: normaliseEgressBase(parsed.settings.losslessBase) ?? undefined
@@ -221,6 +234,8 @@ export function patchLibrary(patch: Partial<LibraryData>): LibraryData {
     data.settings = { ...data.settings, ...patch.settings };
     // the renderer sends the whole list; keep only entries that can be fetched
     if ('addons' in patch.settings) data.settings.addons = sanitiseAddons(patch.settings.addons);
+    if ('lyricsApiKey' in patch.settings)
+      data.settings.lyricsApiKey = sanitiseLyricsApiKey(patch.settings.lyricsApiKey);
     if ('discordPresence' in patch.settings)
       data.settings.discordPresence = patch.settings.discordPresence === true;
     if ('discordClientId' in patch.settings)

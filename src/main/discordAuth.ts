@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fetchChecked } from './http';
 
 /**
  * Discord OAuth credentials + tokens for RPC sign-in.
@@ -220,7 +221,7 @@ interface TokenResponse {
 }
 
 async function tokenRequest(url: string, body: URLSearchParams | string, json = false): Promise<TokenResponse> {
-  const res = await fetch(url, {
+  const res = await fetchChecked(url, {
     method: 'POST',
     headers: { 'content-type': json ? 'application/json' : 'application/x-www-form-urlencoded' },
     body
@@ -286,7 +287,7 @@ export async function refreshTokens(
  * command. Best-effort: callers proceed without it when the call fails.
  */
 export async function fetchRpcToken(clientId: string, clientSecret: string): Promise<string> {
-  const res = await fetch(RPC_TOKEN_URL, {
+  const res = await fetchChecked(RPC_TOKEN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ client_id: clientId, client_secret: clientSecret })

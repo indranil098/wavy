@@ -321,9 +321,6 @@ export function installMockWavy(): void {
     async getAnalysis() {
       return null;
     },
-    async opusUrl() {
-      return null;
-    },
     async opusBytes() {
       return null;
     },

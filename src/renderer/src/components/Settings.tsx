@@ -74,6 +74,8 @@ export function Settings() {
   const providers = useStore((s) => s.providers);
   const provider = useStore((s) => s.lyricsProvider);
   const setProvider = useStore((s) => s.setLyricsProvider);
+  const lyricsApiKey = useStore((s) => s.lyricsApiKey);
+  const setLyricsApiKey = useStore((s) => s.setLyricsApiKey);
   const streamSource = useStore((s) => s.streamSource);
   const setStreamSource = useStore((s) => s.setStreamSource);
   const losslessBase = useStore((s) => s.losslessBase);
@@ -705,6 +707,24 @@ export function Settings() {
                       </option>
                     ))}
                   </select>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-label">
+                    <span>BetterLyrics API key</span>
+                    <small>
+                      Optional. BetterLyrics requires an X-API-Key for uncached lookups; stored locally with your
+                      library.
+                    </small>
+                  </div>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="X-API-Key"
+                    value={lyricsApiKey}
+                    onChange={(e) => setLyricsApiKey(e.target.value)}
+                    onBlur={() => setProvider(provider)}
+                  />
                 </div>
                 <div className="settings-attrib">
                   <small>

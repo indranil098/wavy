@@ -1,5 +1,5 @@
 import { shell, type BrowserWindow as BrowserWindowType } from 'electron';
-import { pathToFileURL } from 'node:url';
+import { isAllowedAppNavigationUrl, isAllowedAuthNavigationUrl } from './navPolicy';
 
 /**
  * Navigation policy for app windows. The preload bridge survives
@@ -20,24 +20,13 @@ export function openExternalHttps(url: string): void {
 }
 
 export function isAllowedAppNavigation(urlStr: string, fileRoot?: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(urlStr);
-  } catch {
-    return false;
-  }
-  if (url.protocol === 'wavy-stream:' || url.protocol === 'blob:') return true;
-  const devOrigin = process.env.ELECTRON_RENDERER_URL;
-  if (devOrigin && urlStr.startsWith(devOrigin)) return true;
-  if (url.protocol === 'file:') {
-    if (!fileRoot) return false;
-    const rootUrl = pathToFileURL(fileRoot).href.replace(/\/?$/, '/');
-    return url.href.startsWith(rootUrl);
-  }
-  return false;
+  return isAllowedAppNavigationUrl(urlStr, {
+    devOrigin: process.env.ELECTRON_RENDERER_URL,
+    fileRoot
+  });
 }
 
-/** For windows that render the app itself (main, PiP card, attest). */
+/** For windows that render the app itself (main, PiP, attest, splash). */
 export function guardAppWindow(win: BrowserWindowType, fileRoot?: string): void {
   const wc = win.webContents;
   wc.on('will-navigate', (event, url) => {
@@ -53,15 +42,14 @@ export function guardAppWindow(win: BrowserWindowType, fileRoot?: string): void 
   wc.on('will-attach-webview', (event) => event.preventDefault());
 }
 
-/** For windows that must roam the public web (Google sign-in): https only. */
+/** For windows that must roam Google/YouTube (the sign-in window). */
 export function guardExternalWindow(win: BrowserWindowType): void {
   const wc = win.webContents;
   wc.on('will-navigate', (event, url) => {
-    try {
-      if (new URL(url).protocol !== 'https:') event.preventDefault();
-    } catch {
-      event.preventDefault();
-    }
+    if (!isAllowedAuthNavigationUrl(url)) event.preventDefault();
+  });
+  wc.on('will-redirect', (event, url) => {
+    if (!isAllowedAuthNavigationUrl(url)) event.preventDefault();
   });
   wc.setWindowOpenHandler(({ url }) => {
     openExternalHttps(url);

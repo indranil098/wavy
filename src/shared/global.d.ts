@@ -68,7 +68,6 @@ declare global {
         playlists: SearchItemShape[];
       }>;
       radio(videoId: string): Promise<Track[]>;
-      opusUrl(videoId: string): Promise<string | null>;
       opusBytes(videoId: string): Promise<ArrayBuffer | null>;
       analyze(input: { videoId: string; pcm: Float32Array; sampleRate: number; durationSec?: number }): Promise<{
         videoId: string;
@@ -115,6 +114,7 @@ declare global {
         album?: string;
         duration?: number;
         provider?: string;
+        apiKey?: string;
       }): Promise<LyricLine[] | null>;
       trackDurations(videoIds: string[]): Promise<Record<string, number>>;
       trackMeta(videoIds: string[]): Promise<Record<string, { title?: string; author?: string; album?: string; duration?: number }>>;
@@ -152,6 +152,7 @@ declare global {
           streamSource?: string;
           losslessBase?: string;
           addons?: AddonRef[];
+          lyricsApiKey?: string;
           discordPresence?: boolean;
           discordClientId?: string;
         };
@@ -166,6 +167,7 @@ declare global {
           streamSource?: string;
           losslessBase?: string;
           addons?: AddonRef[];
+          lyricsApiKey?: string;
           discordPresence?: boolean;
           discordClientId?: string;
         };

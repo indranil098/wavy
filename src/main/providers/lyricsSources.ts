@@ -13,6 +13,7 @@ import {
 } from './lyricsUtil';
 import { fetchYouTubeMusicLyrics } from './youtubeLyrics';
 import { isAllowedReplyUrl } from '../egress';
+import { fetchChecked } from '../http';
 
 /**
  * A lyric source that stops answering must not hold the chain open: the card's
@@ -21,7 +22,7 @@ import { isAllowedReplyUrl } from '../egress';
  */
 const SOURCE_TIMEOUT = 4500;
 const fetchT = (url: string, init: RequestInit = {}): Promise<Response> =>
-  fetch(url, { ...init, signal: AbortSignal.timeout(SOURCE_TIMEOUT) });
+  fetchChecked(url, { ...init, signal: AbortSignal.timeout(SOURCE_TIMEOUT) });
 
 /* ------------------------------------------------------------------ unison */
 

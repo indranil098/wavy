@@ -211,6 +211,8 @@ interface PlayerStore {
   lyrics: LyricLine[];
   lyricsState: 'idle' | 'loading' | 'ready' | 'none';
   lyricsProvider: string;
+  /** optional BetterLyrics API key (persisted in library settings) */
+  lyricsApiKey: string;
   providers: LyricProviderMeta[];
   recents: Track[];
   hydrated: boolean;
@@ -310,6 +312,7 @@ interface PlayerStore {
   setShortcutsOpen: (v: boolean) => void;
   error?: string;
   setLyricsProvider: (p: string) => void;
+  setLyricsApiKey: (key: string) => void;
   playFromQueue: (i: number) => void;
   playNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
@@ -457,6 +460,7 @@ function fetchLyrics(track: Track): void {
       album: track.album,
       duration: track.duration,
       provider: useStore.getState().lyricsProvider,
+      apiKey: useStore.getState().lyricsApiKey || undefined,
     })
     .then((lines) => {
       if (token !== lyricsToken) return; // a newer track already took over
@@ -817,6 +821,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   lyrics: [],
   lyricsState: 'idle',
   lyricsProvider: localStorage.getItem('wavy-lyrics-provider') ?? 'auto',
+  lyricsApiKey: '',
   providers: [],
   recents: [],
   hydrated: false,
@@ -1468,6 +1473,11 @@ export const useStore = create<PlayerStore>((set, get) => ({
     fetchLyrics(track);
   },
 
+  setLyricsApiKey: (key) => {
+    set({ lyricsApiKey: key });
+    void window.wavy.libraryPatch({ settings: { lyricsApiKey: key.trim() } });
+  },
+
   play: (queue, index, source = null) => {
     if (roomBlocked({ kind: 'play', queue, index })) return;
     set({ queue, index, queueSource: source, error: undefined, radioSeed: null, radioEmpty: false });
@@ -1792,6 +1802,7 @@ void (async () => {
     if (lib.settings?.streamSource) state.streamSource = lib.settings.streamSource;
     if (lib.settings?.losslessBase) state.losslessBase = lib.settings.losslessBase;
     if (Array.isArray(lib.settings?.addons)) state.addons = lib.settings.addons;
+    if (lib.settings?.lyricsApiKey) state.lyricsApiKey = lib.settings.lyricsApiKey;
     if (lib.settings?.discordPresence != null) state.discordPresence = lib.settings.discordPresence === true;
     if (lib.settings?.discordClientId) state.discordClientId = lib.settings.discordClientId;
     if (lib.session?.queue?.length) {

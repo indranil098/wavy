@@ -30,15 +30,7 @@ function ipv4Bytes(host: string): number[] | null {
   return parts.every((n) => n <= 255) ? parts : null;
 }
 
-/** True for loopback, private (RFC1918), link-local, CGNAT and unspecified hosts. */
-export function isLocalOrPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host === '::1' || host === '::') return true;
-  // IPv6 unique-local (fc00::/7) and link-local (fe80::/10)
-  if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) return true;
-  const v4 = ipv4Bytes(host);
-  if (!v4) return false;
+function ipv4IsLocal(v4: number[]): boolean {
   const [a, b] = v4;
   if (a === 10 || a === 127 || a === 0) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
@@ -47,6 +39,70 @@ export function isLocalOrPrivateHost(hostname: string): boolean {
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
   if (a >= 224) return true; // multicast / reserved
   return false;
+}
+
+/** Eight 16-bit groups of an IPv6 literal, or null when it does not parse. */
+function ipv6Groups(input: string): number[] | null {
+  let host = input.split('%')[0]; // drop a zone id if one was hand-written
+  let embedded: number[] | null = null;
+  if (host.includes('.')) {
+    // last group spelled as dotted IPv4 (e.g. ::ffff:127.0.0.1)
+    const cut = host.lastIndexOf(':');
+    if (cut === -1) return null;
+    embedded = ipv4Bytes(host.slice(cut + 1));
+    if (!embedded) return null;
+    host = host.slice(0, cut);
+  }
+  const parts = host.split('::');
+  if (parts.length > 2) return null;
+  const parse = (text: string): number[] =>
+    text ? text.split(':').map((p) => (/^[0-9a-f]{1,4}$/i.test(p) ? parseInt(p, 16) : -1)) : [];
+  const left = parse(parts[0] ?? '');
+  const right = parts.length === 2 ? parse(parts[1] ?? '') : [];
+  if ([...left, ...right].some((n) => n < 0)) return null;
+  const total = left.length + right.length + (embedded ? 2 : 0);
+  if (total > 8) return null;
+  if (parts.length === 1 && total !== 8) return null;
+  const zeros = parts.length === 2 ? 8 - total : 0;
+  const groups = [...left, ...Array<number>(zeros).fill(0), ...right];
+  if (embedded) {
+    groups.push((embedded[0] << 8) | embedded[1], (embedded[2] << 8) | embedded[3]);
+  }
+  return groups.length === 8 ? groups : null;
+}
+
+/** IPv4 carried inside IPv6: ::ffff:a.b.c.d, deprecated ::a.b.c.d, NAT64 64:ff9b::/96. */
+function embeddedIpv4(g: number[]): number[] | null {
+  const toV4 = (): number[] => [g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff];
+  const zeroHigh = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0;
+  if (zeroHigh && g[4] === 0 && g[5] === 0xffff) return toV4();
+  if (zeroHigh && g[4] === 0 && g[5] === 0) return toV4();
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    return toV4();
+  }
+  return null;
+}
+
+/** True for loopback, private (RFC1918), link-local, CGNAT and unspecified hosts. */
+export function isLocalOrPrivateHost(hostname: string): boolean {
+  // Trailing dots ("localhost.", "app.localhost.") resolve like the bare name.
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (host.includes(':')) {
+    const g = ipv6Groups(host);
+    // Fail closed: a colon host that does not parse is not a safe destination.
+    if (!g) return true;
+    if (g.every((n) => n === 0)) return true; // ::
+    if (g.slice(0, 7).every((n) => n === 0) && g[7] === 1) return true; // ::1
+    if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+    if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    const mapped = embeddedIpv4(g);
+    if (mapped) return ipv4IsLocal(mapped);
+    return false;
+  }
+  const v4 = ipv4Bytes(host);
+  return v4 ? ipv4IsLocal(v4) : false;
 }
 
 function parseAllowed(input: unknown): URL | null {

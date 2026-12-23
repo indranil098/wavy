@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, shell } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Track } from '../shared/types';
@@ -13,6 +13,7 @@ import {
 import { ensureLibraryLoaded, getLibrary, patchLibrary } from './library';
 import { findImportedPlaylist } from './importService';
 import { getStream } from './providers/youtube';
+import { safeNetFetch } from './safeNet';
 import { mainLog } from './log';
 
 /**
@@ -127,7 +128,7 @@ async function downloadTrack(
   try {
     for (;;) {
       const startAt = received;
-      const res = await net.fetch(stream.url, {
+      const res = await safeNetFetch(stream.url, {
         headers: { Range: `bytes=${startAt}-${startAt + CHUNK_BYTES - 1}` },
         signal: job.controller.signal
       });

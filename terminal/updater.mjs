@@ -140,20 +140,34 @@ function git(args, cwd) {
   return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') };
 }
 
-/** Check GitHub for a newer Wavy release. Returns {version, assetUrl, tag} | null. */
+/** Terminal package version from its release asset name: wavy-terminal-0.1.1-win-x64.zip -> 0.1.1 */
+export function assetVersion(name) {
+  const m = String(name || '').match(/^wavy-terminal-(\d+\.\d+\.\d+)-/i);
+  return m ? m[1] : '';
+}
+
+/**
+ * Check GitHub for a newer Wavy Terminal release. Returns
+ * { version, tag, assetUrl, assetName, checksumUrl } | null.
+ *
+ * The release tag follows the desktop app (v0.6.x); the terminal package has
+ * its own version in its asset name (wavy-terminal-0.1.1-…). Compare the
+ * package version with terminal/VERSION — comparing the tag made every
+ * desktop release look like a permanent terminal update.
+ */
 export async function checkAppRelease() {
   const rel = await getJson(`https://api.github.com/repos/${REPO}/releases/latest`);
-  const tag = String(rel.tag_name || '').replace(/^v/, '');
-  if (!tag || cmpVer(tag, localVersion()) <= 0) return null;
   const want = process.platform === 'win32' ? /win/i : process.platform === 'darwin' ? /(macos|darwin|mac)/i : /linux/i;
   const assets = (rel.assets || []).filter((a) => /^wavy-terminal-.*\.zip$/i.test(a.name));
   const asset = assets.find((a) => want.test(a.name)) || assets[0] || null;
+  const version = assetVersion(asset?.name);
+  if (!asset || !version || cmpVer(version, localVersion()) <= 0) return null;
   return {
-    version: tag,
+    version,
     tag: rel.tag_name,
-    assetUrl: asset?.browser_download_url || null,
-    assetName: asset?.name || null,
-    checksumUrl: asset?.browser_download_url ? `${asset.browser_download_url}.sha256` : null
+    assetUrl: asset.browser_download_url || null,
+    assetName: asset.name || null,
+    checksumUrl: asset.browser_download_url ? `${asset.browser_download_url}.sha256` : null
   };
 }
 

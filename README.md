@@ -10,7 +10,7 @@
 [![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-244%20passing-2EA043?style=flat-square)](#development)
+[![Tests](https://img.shields.io/badge/tests-353%20passing-2EA043?style=flat-square)](#development)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-D22128?style=flat-square)](./LICENSE)
 [![Website](https://img.shields.io/badge/website-wavy.indradev.workers.dev-75E6DC?style=flat-square&logo=googlechrome&logoColor=black)](https://wavy.indradev.workers.dev)
 
@@ -84,6 +84,21 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 
 </details>
 
+## Wavy Terminal
+
+The same player, in your terminal — ASCII art, a live spectrum of the actual
+audio, synced lyrics, artwork-colored UI, and cache/RAM usage always on
+screen:
+
+```bash
+npm install -g wavy-terminal
+wavy
+```
+
+Type `wavy` in any terminal to open it. It self-updates (app + yt-dlp) and
+caches songs on disk. See [`terminal/README.md`](terminal/README.md) for keys,
+installers and details — and the [download page](https://wavy.indradev.workers.dev/#terminal).
+
 ## Tech stack
 
 | Layer | Tools |
@@ -92,7 +107,7 @@ Wavy streams your YouTube Music library in a dedicated desktop shell: a glass si
 | UI | React 19, Zustand 5, Framer Motion 14 |
 | Audio | Web Audio API, AudioWorklets, [Signalsmith Stretch](https://github.com/Signalsmith-Audio/stretch), [essentia.js](https://github.com/MTG/essentia.js) |
 | Streaming | [youtubei.js](https://github.com/LuanRT/YouTube.js), [bgutils-js](https://github.com/LuanRT/BgUtils) PO tokens, multi-source stream resolver |
-| Quality | oxlint, Vitest (244 tests), `tsc --noEmit` |
+| Quality | oxlint, Vitest (353 tests), `tsc --noEmit` |
 
 ## Getting started
 
@@ -124,10 +139,11 @@ The app launches in development mode with hot reload for both the main and rende
 ```
 src/
 ├── main/             # Electron main process
-│   ├── providers/    # youtube.ts, auth.ts, lyrics*.ts, poToken.ts, streamSources.ts
+│   ├── providers/    # youtube*.ts, auth.ts, lyrics*.ts, poToken.ts, streamSources.ts
 │   ├── analysis/     # offline track analysis (essentia) for AutoMix planning
 │   ├── library.ts    # persisted library + session state
 │   ├── ipc.ts        # typed IPC surface
+│   ├── egress.ts     # outbound URL policy (public https hosts only)
 │   └── resolver.ts   # stream / artwork resolution pipeline
 ├── preload/          # context-isolated bridge
 ├── renderer/
@@ -137,6 +153,10 @@ src/
 │       │   └── automix/  # phase-locked blending engine (see NOTICE.md)
 │       └── styles/       # design tokens + app stylesheet
 └── shared/           # types shared across processes
+terminal/             # Wavy Terminal TUI (Node + yt-dlp + mpv)
+web/                  # landing site (static assets, Cloudflare Worker)
+scripts/              # build helpers (afterPack hook)
+docs/                 # release notes, design notes, audits
 ```
 
 ## How streaming works

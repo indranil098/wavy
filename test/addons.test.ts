@@ -115,6 +115,31 @@ describe('probeAddon', () => {
     expect(probe.ok).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('rejects local, private and mapped-IPv6 addresses before any request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const address of [
+      'http://localhost:8080',
+      'http://192.168.1.20:7000',
+      'https://[::ffff:127.0.0.1]',
+      'https://localhost.'
+    ]) {
+      const probe = await probeAddon(address);
+      expect(probe.ok, address).toBe(false);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a manifest redirect to a private destination', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/manifest.json' } })
+    );
+    const probe = await probeAddon('https://redirect.test');
+    expect(probe.ok).toBe(false);
+    expect(probe.error).toMatch(/did not answer/i);
+  });
 });
 
 describe('sanitiseSettingsSchema', () => {

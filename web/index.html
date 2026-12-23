@@ -1,423 +1,568 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="solid" data-tone="light">
+<!-- kind: software (site-kind software). Deal: hero centred; nav floating panel menu (redesign.css); footer footer-statement band;
+     close close-type; rhythm space; buttons solid; mark stack; palette olive-on-bone (a warm stone
+     ground with olive ink: the quiet of a listening room, and a calm field behind the app's dark
+     windows); type instrument (Instrument Sans + DM Mono); radius soft; lit ground sand.
+     Effect: grain-gradient in the hero window frame. Moments: cursor-spotlight (hero),
+     letters-assemble (statement). Re-dealt with material reasons: counter-rolls (the brief holds no
+     measured proof figures), iris-opens and line-carries-colour (they need a second section ground;
+     rhythm is space), pinned-chapters (it needs three step pictures; the brief's screens are each
+     used once), liquid-type (the centred hero lists cursor-spotlight, not liquid-type, and the
+     statement is taken by letters-assemble), marquee-row (the brief holds no row of words to run).
+     Screens: hero 1; #app app-frame 1; #features features-2x2 (g2) 2; #statement letters-assemble 1;
+     #film film frame 1; #terminal split-text-left 1; #questions faq 1; footer.closing 1. -->
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="solid" data-motion>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="site-kind" content="software">
-<title>Wavy — a desktop music player for YouTube Music</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- CSP: every script is same-origin and the three inline blocks are hash-locked
+     below (recompute when they change); all other resources are same-origin.
+     style-src keeps 'unsafe-inline' for the handful of style attributes. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-tLacyvDXM7iOBdrKicHZHGDOpIjXw5dTwO25l/lTFaI=' 'sha256-1bYHHe3SE5ji7T/2HhIPPaOd3hoICy83QpaTDL+iRYk=' 'sha256-SUZ1vqdRWJ5w+LJ7muWaH3XTfFamsbbnHmCGxwaRnkY='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+<title>Wavy: a desktop player for YouTube Music</title>
 <meta name="description" content="Wavy plays your YouTube Music library in a desktop app with an editable queue, synced lyrics and AutoMix. Free and open source for Windows, macOS and Linux.">
-<meta name="theme-color" content="#ffffff">
-<link rel="icon" type="image/png" href="assets/favicon.png">
-<link rel="apple-touch-icon" href="assets/favicon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Wavy — a desktop music player for YouTube Music">
-<meta property="og:description" content="A real queue, synced lyrics and beat-grid AutoMix in a first-party desktop player. Free and open source for Windows, macOS and Linux.">
+<meta property="og:title" content="Wavy: a desktop player for YouTube Music">
+<meta property="og:description" content="Wavy plays your YouTube Music library in a desktop app with an editable queue, synced lyrics and AutoMix. Free and open source for Windows, macOS and Linux.">
 <meta property="og:image" content="assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Wavy — the desktop music player for YouTube Music">
+<meta property="og:image:alt" content="Wavy: a desktop player for YouTube Music">
 <meta property="og:site_name" content="Wavy">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Wavy — a desktop music player for YouTube Music">
-<meta name="twitter:description" content="A real queue, synced lyrics and beat-grid AutoMix in a first-party desktop player.">
+<meta name="twitter:title" content="Wavy: a desktop player for YouTube Music">
+<meta name="twitter:description" content="Wavy plays your YouTube Music library in a desktop app with an editable queue, synced lyrics and AutoMix.">
 <meta name="twitter:image" content="assets/share.jpg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/favicon.png">
+<meta name="theme-color" content="#ecebe7">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <link rel="stylesheet" href="assets/system.css">
 <link rel="stylesheet" href="assets/ui/cards.css">
-<link rel="stylesheet" href="assets/layout/layout.css">
 <link rel="stylesheet" href="assets/motion/motion.css">
-<link rel="stylesheet" href="assets/moments/word-highlight/moment.css">
-<link rel="stylesheet" href="styles.css">
-<script>document.documentElement.classList.add("m-enter");setTimeout(function(){document.documentElement.classList.add("m-enter-done")},700);</script>
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #ecebe7; --p-surface: #e1dfd9; --p-ink: #38450f; --p-muted: #3f4a22;
+  --p-accent: #38450f; --p-accent-ink: #ecebe7; --p-action: #38450f; --p-action-ink: #ecebe7;
+  --p-inv-bg: #38450f; --p-inv-surface: #435020; --p-inv-ink: #ecebe7; --p-inv-muted: #bbbfaf;
+  --p-inv-accent: #ecebe7; --p-inv-accent-ink: #38450f; --p-inv-action: #ecebe7; --p-inv-action-ink: #38450f;
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-text: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.028em;
+  --display-tracking-xl: -0.036em;
+  --display-stretch: 96%;
+  --ly-scale: 1.04;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/search/fragment.css">
+<link rel="stylesheet" href="assets/ui/slider/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/cursor-spotlight/moment.js">
+<link rel="modulepreload" href="assets/moments/letters-assemble/moment.js">
+<style>
+  .menu-card .panel { --p-h: 200px; }
+  #features .card .panel { flex: none; min-height: 0; height: auto; aspect-ratio: 1704 / 1078; }
+  #features .card p { color: var(--p-ink); }
+  #features .dg { height: 100%; }
+  .dg *, .dg *::before, .dg *::after { transition: none !important; animation: none !important; }
+  @media (max-width: 1279px) {
+    .hero__window { min-height: 200px; }
+    .hero__window > img.ly-piece { height: 100%; object-fit: cover; object-position: 50% 0; }
+  }
+  @media (max-width: 1023px) {
+    #features .card .panel { aspect-ratio: 1 / 1; }
+    #features .section-head { margin-bottom: var(--s-8); }
+    #terminal .frame { height: clamp(260px, calc(100svh - 550px), 680px); margin-top: var(--s-7); }
+    #questions .faq__item { padding-block: 16px; }
+    #questions .faq-icons { margin-top: var(--s-5); }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    footer .closing__cta { padding-bottom: var(--s-8); }
+    footer .closing__links { margin-top: var(--s-8); }
+    footer .footer__legal { margin-top: var(--s-8); }
+  }
+  .nav__mark { width: 26px; height: 26px; border-radius: 7px; flex: none; }
+  @media (min-width: 768px) { .nav .nav__toggle { display: none; } }
+  .hero--centred .hero__window { -webkit-mask-image: none; mask-image: none; }
+  .ly-mark::before, .ly-mark::after { transform: translate(var(--eye-x, 0px), var(--eye-y, 0px)) skewX(-12deg); transition: transform .18s var(--ease); }
+  .ly-mark.blink::before, .ly-mark.blink::after { transform: translate(var(--eye-x, 0px), var(--eye-y, 0px)) skewX(-12deg) scaleY(.15); }
+  @media (max-width: 639px) {
+    #terminal .frame { height: 190px; }
+    #features .card { display: grid; grid-template-columns: 1fr 44%; column-gap: var(--s-5); align-items: center; row-gap: var(--s-2); --c-pad: 20px; }
+    #features .card h3 { grid-column: 1; margin: 0; }
+    #features .card p { grid-column: 1; }
+    #features .card .panel { grid-column: 2; grid-row: 1 / span 2; margin: 0; align-self: center; }
+    #features #feat-diagram { display: flex; }
+    footer.closing { padding-top: 32px; padding-bottom: 20px; }
+    footer .closing__cta { padding-bottom: var(--s-4); gap: var(--s-3); }
+    footer .closing__links { margin-top: var(--s-6); }
+    footer .closing__links .grid { row-gap: var(--s-4); }
+    footer .footer__legal { padding-top: var(--s-4); }
+    footer .footer__col li { line-height: 1.4; }
+    #questions { height: 200svh; }
+    #questions .wrap { height: 100%; }
+    #questions .grid { display: flex; flex-direction: column; height: 100%; }
+    #questions .faq { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  }
+  @media (max-width: 1023px) {
+    #film { height: 100svh; }
+    #film .wrap { display: flex; flex-direction: column; height: 100%; }
+    #film .frame { flex: 1 1 auto; min-height: 0; }
+    #film .frame__img { object-fit: contain; }
+  }
+  @media (max-width: 639px) {
+    #statement .statement-path { grid-template-columns: 1fr 1fr; }
+    #statement .statement-path li { grid-column: auto; font-size: 20px; }
+  }
+  .hero--centred .hero__window > img.ly-piece { border-radius: var(--r-md); }
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 0 0; }
+  /* pane bottom fade removed: user asked for no whitish gradient fades */
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane--list::after { display: none; }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+  #film .frame { --ratio: 56.25%; }
+  .term-cmds { font-family: var(--font-mono); font-size: 15px; line-height: 1.7; }
+  #terminal .frame { --ratio: 104%; }
+  #statement .mo-la__sub { margin-top: var(--s-6); }
+  #statement .statement-path { margin-top: var(--s-8); padding: 0; list-style: none; }
+  #statement .statement-path span { display: block; font-family: var(--font-mono); font-size: 13px; color: var(--muted); margin-bottom: var(--s-2); }
+  .faq-icons { display: flex; gap: var(--s-6); align-items: center; margin-top: var(--s-8); }
+  .faq-icons img { width: 34px; height: 34px; }
+  @media (max-width: 639px) { .footer__col a { display: inline-flex; align-items: center; min-height: 44px; } }
+</style>
+<link rel="stylesheet" href="assets/redesign.css">
+<script src="assets/theme-init.js"></script>
 </head>
 <body>
-<header class="nav nav--centre">
+<header class="nav">
   <div class="wrap nav__bar">
-    <a class="skip-link" href="#main">Skip to content</a>
-    <a class="nav__logo" href="#top">
-      <img class="nav__logo-img" src="assets/wavy-mark.png" alt="" width="30" height="30">
-      <span>Wavy</span>
-    </a>
-    <nav class="nav__links" aria-label="Main">
-      <a class="nav__link" href="#player">Player</a>
-      <a class="nav__link" href="#automix">AutoMix</a>
-      <a class="nav__link" href="#library">Library</a>
-      <a class="nav__link" href="#questions">Questions</a>
-    </nav>
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top">Wavy</a>
     <div class="nav__actions">
-      <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+      <button type="button" class="nav-circle" data-theme-toggle aria-label="Switch to dark theme"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg></button>
+      <button type="button" class="nav-pill" id="menuBtn" aria-expanded="false" aria-controls="menuPanel">
+        <span class="nav-pill__lbl nav-pill__lbl--menu">Menu</span><span class="nav-pill__lbl nav-pill__lbl--close">Close</span>
+        <span class="nav-pill__icon"><svg class="ic-bars" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.5 5.5h13M2.5 12.5h13"/></svg><svg class="ic-x" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14"/></svg></span>
+      </button>
     </div>
-    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </div>
 </header>
 
-<main id="main">
-  <section class="hero hero--split" id="top" data-enter aria-labelledby="hero-h">
-    <div class="wrap"><div class="hero-text grid hero__grid">
-      <div class="hero__text span-5">
-        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Free and open source · Windows, macOS and Linux</p>
-        <h1 id="hero-h">Desktop music player for YouTube Music</h1>
-        <p class="hero__lead">Wavy plays your YouTube Music library in a desktop app with a real queue, synced lyrics and AutoMix. It is not a webview.</p>
+<div class="menu-panel" id="menuPanel" role="dialog" aria-label="Site menu" inert>
+  <div class="mp-bar">
+    <button type="button" class="mp-close" id="menuClose"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14"/></svg>Close</button>
+    <button type="button" class="mp-theme" data-theme-toggle aria-label="Switch to dark theme"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg></button>
+    <span class="mp-progress" id="scrollPct" aria-hidden="true">0%</span>
+  </div>
+  <p class="mp-label">Menu</p>
+  <nav class="mp-links" aria-label="Sections">
+    <a href="#app">The window <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+    <a href="#algorithms">Algorithms <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+    <a href="#features">Features <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+    <a href="#film">The film <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+    <a href="#terminal">Terminal <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+    <a href="#questions">Questions <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+  </nav>
+  <hr class="mp-rule">
+  <p class="mp-label">Other</p>
+  <ul class="mp-other">
+    <li><a href="https://github.com/indranil098/wavy/releases/latest">Download Wavy <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a></li>
+    <li><a href="https://github.com/indranil098/wavy">GitHub <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a></li>
+    <li><a href="https://github.com/indranil098/wavy/releases/latest">Releases <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a></li>
+    <li><a href="https://github.com/indranil098/wavy#readme">README <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a></li>
+    <li><a href="credits.html">Credits <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a></li>
+  </ul>
+  <div class="mp-foot">
+    <a class="btn btn--primary mp-cta" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+    <a class="mp-circle" href="https://github.com/indranil098/wavy" aria-label="Wavy on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18L18 6M9 6h9v9"/></svg></a>
+  </div>
+</div>
+
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <h1 id="hero-h" aria-label="A desktop player for YouTube Music"><span class="ly-mark" aria-hidden="true"></span> A desktop player for YouTube Music</h1>
+        <p class="hero__lead">Your YouTube Music library in its own window, with an editable queue, synced lyrics and AutoMix on the beat. Free and open source for Windows, macOS and Linux.</p>
         <div class="btn-row">
-          <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
-          <a class="btn btn--secondary" href="#automix">See AutoMix</a>
+          <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="#film">Watch the intro film</a>
         </div>
-        <dl class="hero-facts">
-          <div><dt>Library</dt><dd>YouTube Music</dd></div>
-          <div><dt>AutoMix</dt><dd>Phase-locked</dd></div>
-          <div><dt>Formats</dt><dd>Lossless on Premium</dd></div>
-        </dl>
       </div>
-      <div class="hero__media span-6 start-7">
-        <div class="player" role="img" aria-label="The Wavy full player showing Violet Hours by Mira Vale, with playback controls, a beat-grid AutoMix card and album artwork.">
-          <div class="player__art">
-            <img src="assets/img/photo-f134047229-960.webp" srcset="assets/img/photo-f134047229-500.webp 500w, assets/img/photo-f134047229-960.webp 960w" sizes="(max-width: 1023px) 100vw, 628px" width="960" height="640" alt="A worn hollow-body electric guitar against a dark plaid cloth" fetchpriority="high" decoding="async" data-source="stand-in" data-subject="stand-in">
-            <div class="player__artbar">
-              <span class="player__badge"><span class="player__pulse" aria-hidden="true"></span>Now playing</span>
-              <span class="player__artmeta">Wavy · desktop</span>
-            </div>
-            <div class="player-float"><span class="player-float__dot" aria-hidden="true"></span><span>AutoMix</span><b>next in 0:24</b></div>
-            <div class="prblur prblur--bottom" aria-hidden="true">
-              <i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i>
-            </div>
-          </div>
-          <div class="player__panel">
-            <div class="player__meta">
-              <div>
-                <p class="player__eyebrow">Low Tide · 2026</p>
-                <p class="player__title">Violet Hours</p>
-                <p class="player__artist">Mira Vale</p>
-              </div>
-              <span class="player__tag">AutoMix</span>
-            </div>
-            <div class="player__progress">
-              <span class="player__time">1:12</span>
-              <span class="player__bar"><i></i></span>
-              <span class="player__time">3:48</span>
-            </div>
-            <div class="player__controls">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3l7 10h3M3 17h3l7-10h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 4l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z" fill="currentColor"/></svg>
-              <span class="player__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l9 6-9 6z" fill="currentColor"/></svg>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3h4v4M21 3l-5 5M7 21H3v-4M3 21l5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </div>
-            <div class="player__foot"><span>High quality</span><span>Queue · 12</span></div>
-          </div>
-        </div>
+      <div class="hero__window" role="img" aria-label="Wavy home screen, with mood tiles, recent tracks and albums picked for you">
+        <img class="ly-piece" src="assets/screenshots/wavy-home-1280.webp"
+             srcset="assets/screenshots/wavy-home-960.webp 960w, assets/screenshots/wavy-home-1280.webp 1280w, assets/screenshots/wavy-home-1600.webp 1600w"
+             sizes="(max-width: 639px) calc(100vw - 48px), min(1040px, 92vw)"
+             width="1704" height="1078" alt="" fetchpriority="high" decoding="async" data-source="client" data-subject="home screen">
       </div>
     </div></div>
   </section>
 
-  <section class="section" id="player" aria-labelledby="player-h">
+  <section class="section" id="app" aria-labelledby="app-h">
     <div class="wrap">
-      <div class="grid player-head">
-        <div class="span-5">
-          <p class="sec-label"><span>01</span> The player</p>
-          <h2 id="player-h">The whole library, in one window.</h2>
-        </div>
-        <div class="span-6 start-7 player-head__copy">
-          <p>Home, search, playlists and the current queue share one desktop shell. Playback stays put while you browse.</p>
-          <a class="link" href="#features">See the queue controls</a>
+      <div class="grid grid--top">
+        <h2 class="span-5" id="app-h">Your library beside the Wavy player.</h2>
+        <div class="span-6 start-7">
+          <p>Sign in with Google and your playlists and likes open at the left. Add a track and it joins the queue, while the words follow the song on the right.</p>
+          <p><a class="link" href="#features">See what it does</a></p>
         </div>
       </div>
-      <div class="app-shell" role="img" aria-label="The Wavy desktop window with a library sidebar, a Continue listening card, a live queue and the player bar.">
-        <div class="win">
-          <div class="win__bar">
-            <div class="win__left"><span class="win__lights"><i></i><i></i><i></i></span><span class="win__name">Wavy</span></div>
-            <div class="win__search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>Search songs, albums, artists</span><kbd>Ctrl K</kbd></div>
-            <div class="win__right"><span class="win__synced">Synced</span><span class="win__titlebar"><i></i><i></i><i></i></span></div>
-          </div>
-          <div class="app-body">
-            <aside class="app-side">
-              <div class="side-brand"><img src="assets/wavy-mark.png" alt="" width="19" height="19"><span>Wavy</span><small>0.4.5</small></div>
-              <div class="side-nav">
-                <span class="side-row is-active"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7l5.5-4 5.5 4v6.5h-4v-4h-3v4h-4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>Home</span>
-                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10.2 10.2L14 14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>Search</span>
-                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h4v4h-4zM9.5 3.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>Library</span>
-                <span class="side-row"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>Settings</span>
-              </div>
-              <p class="side-label">Playlists <span>4</span></p>
-              <div class="side-pl">
-                <span class="side-pl__row"><span class="side-thumb side-thumb--heart">♥</span>Liked songs<small>214</small></span>
-                <span class="side-pl__row"><span class="side-thumb side-thumb--one"></span>Low Tide<small>8</small></span>
-                <span class="side-pl__row"><span class="side-thumb side-thumb--two"></span>Late Shift<small>18</small></span>
-                <span class="side-pl__row"><span class="side-thumb side-thumb--three"></span>Morning Static<small>24</small></span>
-              </div>
-              <div class="side-foot"><span class="side-avatar">M</span><span class="side-who"><b>Mira Vale</b><small>Premium</small></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4M2.5 5.5h11M4 5.5v8h8v-8M6.5 8h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-            </aside>
-            <div class="app-main">
-              <div class="app-top">
-                <div><p class="app-kicker">Home</p><p class="app-greet">Good evening.</p></div>
-                <div class="app-top__actions"><span class="app-chip">Session restored</span><span class="app-avatar">M</span></div>
-              </div>
-              <div class="app-content">
-                <div class="app-left">
-                  <div class="continue">
-                    <div class="continue__art"><img src="assets/img/photo-f56260127-500.webp" srcset="assets/img/photo-f56260127-500.webp 500w, assets/img/photo-f56260127-960.webp 960w" sizes="132px" width="500" height="500" alt="A black vinyl record with a yellow centre label on a white ground" loading="lazy" decoding="async" data-source="stand-in" data-subject="stand-in"></div>
-                    <div class="continue__copy"><p class="app-kicker">Continue listening</p><p class="continue__title">Low Tide</p><p class="continue__meta">Mira Vale · 8 tracks</p><span class="continue__bar"><i></i></span><span class="continue__times"><span>1:12 / 3:48</span><span>31 min</span></span></div>
-                    <span class="continue__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
-                  </div>
-                  <div class="shelf">
-                    <div class="shelf__head"><span>From your library</span><span>See all</span></div>
-                    <div class="shelf__row">
-                      <span class="shelf-card"><span class="shelf-art shelf-art--blue">LT</span><b>Low Tide</b><small>Playlist</small></span>
-                      <span class="shelf-card"><span class="shelf-art shelf-art--slate">AS</span><b>After Static</b><small>Album</small></span>
-                      <span class="shelf-card"><span class="shelf-art shelf-art--cream">MS</span><b>Morning Static</b><small>Mix</small></span>
-                    </div>
-                  </div>
-                </div>
-                <div class="upnext">
-                  <div class="upnext__head"><span>Up next</span><span>AutoMix on</span></div>
-                  <div class="queue-row is-current"><span class="queue-index">1</span><span class="queue-art queue-art--one"></span><span class="queue-copy"><b>Violet Hours</b><small>Mira Vale</small></span><span class="queue-time">3:48</span></div>
-                  <div class="queue-row"><span class="queue-index">2</span><span class="queue-art queue-art--two"></span><span class="queue-copy"><b>Static Bloom</b><small>Nova Grey</small></span><span class="queue-time">4:12</span></div>
-                  <div class="queue-row"><span class="queue-index">3</span><span class="queue-art queue-art--three"></span><span class="queue-copy"><b>Night Bus</b><small>Harbor Line</small></span><span class="queue-time">3:21</span></div>
-                  <div class="queue-row"><span class="queue-index">4</span><span class="queue-art queue-art--four"></span><span class="queue-copy"><b>Afterglow</b><small>Mira Vale</small></span><span class="queue-time">4:05</span></div>
-                  <div class="upnext__foot"><span>Drag to reorder</span><span>4 more</span></div>
-                </div>
-              </div>
-              <div class="app-playerbar">
-                <div class="bar-track"><span class="bar-thumb"><img src="assets/img/photo-f56260127-500.webp" alt="" width="500" height="500" loading="lazy" decoding="async"></span><span class="bar-copy"><b>Violet Hours</b><small>Mira Vale · Low Tide</small></span></div>
-                <div class="bar-controls"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l4 6h2M2 11l4-6h2M11 4l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M12 4l-6 4 6 4z" fill="currentColor"/></svg><span class="bar-play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z" fill="currentColor"/></svg></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M4 4l6 4-6 4z" fill="currentColor"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V9h4M13 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                <div class="bar-right"><span class="bar-progress"><i></i></span><span class="bar-time">1:12 / 3:48</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h2l3-3v10L4 10H2zM10 6l4 4M14 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-              </div>
-            </div>
-          </div>
-        </div>
+      <div class="ui app fill" role="img" aria-label="The Wavy window: the queue on the left, the open player with synced lyrics on the right">
+        <div class="app__pane app__pane--list"><img src="assets/screenshots/wavy-queue-960.webp" srcset="assets/screenshots/wavy-queue-960.webp 960w, assets/screenshots/wavy-queue-1280.webp 1280w" sizes="(max-width: 639px) 100vw, (max-width: 1023px) 90vw, 533px" width="1704" height="1078" alt="" loading="lazy" decoding="async" data-source="client" data-subject="queue list"></div>
+        <div class="app__pane app__pane--open"><img src="assets/screenshots/wavy-player-960.webp" srcset="assets/screenshots/wavy-player-960.webp 960w, assets/screenshots/wavy-player-1280.webp 1280w" sizes="(max-width: 639px) 100vw, (max-width: 1023px) 90vw, 747px" width="1690" height="1078" alt="" loading="lazy" decoding="async" data-source="client" data-subject="open player"></div>
       </div>
     </div>
   </section>
 
-  <section class="section automix-section" id="automix" aria-labelledby="automix-h">
-    <div class="wrap"><div class="grid split">
-      <div class="span-5 split__copy">
-        <p class="sec-label"><span>02</span> AutoMix</p>
-        <h2 id="automix-h">Transitions on the beat, not at the file edge.</h2>
-        <p class="split__lead">AutoMix reads the beat, bar and phrase grids of both tracks, then blends them on the audio clock. Crossfade length and style are yours.</p>
-        <div class="am-facts">
-          <div><b>Phase-locked decks</b><span>Both tracks stay on one grid.</span></div>
-          <div><b>Equal-power blends</b><span>No dip through the crossfade.</span></div>
-          <div><b>Bass swaps</b><span>The low end changes on the bar.</span></div>
-        </div>
+  <section class="section" id="algorithms" aria-labelledby="algo-h">
+    <div class="wrap">
+      <div class="section-head section-head--split">
+        <h2 id="algo-h">Inside the machine. <span class="muted">The workflow, drawn.</span></h2>
+        <p>Four pipelines run under the surface of Wavy. Here they are as diagrams &mdash; the same constants the code runs on.</p>
       </div>
-      <div class="span-6 start-7 automix-visual">
-        <div class="automix" data-m-loop>
-          <div class="am__head"><span class="am__label"><span class="am__dot" aria-hidden="true"></span>AutoMix live</span><span class="am__grid">4/4 · 8 bar blend</span></div>
-          <div class="am__decks">
-            <div class="am__deck">
-              <div class="am__deck-top"><span>Deck A</span><span>92 BPM</span></div>
-              <p class="am__deck-title">Violet Hours</p>
-              <p class="am__deck-artist">Mira Vale · 8A</p>
-              <span class="am__deck-bar"><i style="--w:62%"></i></span>
-            </div>
-            <div class="am__cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-            <div class="am__deck am__deck--b">
-              <div class="am__deck-top"><span>Deck B</span><span>124 BPM</span></div>
-              <p class="am__deck-title">Static Bloom</p>
-              <p class="am__deck-artist">Nova Grey · 9A</p>
-              <span class="am__deck-bar"><i style="--w:38%"></i></span>
-            </div>
-          </div>
-          <div class="am__wave">
-            <div class="am__wave-labels"><span>0:00</span><span>0:08</span><span>0:16</span><span>0:24</span></div>
-            <svg class="am__wave-svg" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true">
-              <path class="am__wave-ghost" d="M0 78 L10 78 L10 58 L20 58 L20 92 L30 92 L30 44 L40 44 L40 104 L50 104 L50 66 L60 66 L60 88 L70 88 L70 38 L80 38 L80 110 L90 110 L90 54 L100 54 L100 96 L110 96 L110 62 L120 62 L120 84 L130 84 L130 46 L140 46 L140 102 L150 102 L150 58 L160 58 L160 90 L170 90 L170 36 L180 36 L180 114 L190 114 L190 52 L200 52 L200 98 L210 98 L210 70 L220 70 L220 82 L230 82 L230 42 L240 42 L240 108 L250 108 L250 60 L260 60 L260 92 L270 92 L270 48 L280 48 L280 100 L290 100 L290 64 L300 64 L300 86 L310 86 L310 40 L320 40 L320 110 L330 110 L330 56 L340 56 L340 94 L350 94 L350 68 L360 68 L360 82 L370 82 L370 44 L380 44 L380 104 L390 104 L390 58 L400 58 L400 90 L410 90 L410 34 L420 34 L420 116 L430 116 L430 52 L440 52 L440 98 L450 98 L450 62 L460 62 L460 88 L470 88 L470 46 L480 46 L480 102 L490 102 L490 60 L500 60 L500 92 L510 92 L510 50 L520 50 L520 104 L530 104 L530 66 L540 66 L540 86 L550 86 L550 42 L560 42 L560 108 L570 108 L570 56 L580 56 L580 96 L590 96 L590 64 L600 64 L600 78"/>
-              <path class="am__wave-top" d="M0 78 L10 78 L10 62 L20 62 L20 90 L30 90 L30 50 L40 50 L40 108 L50 108 L50 70 L60 70 L60 86 L70 86 L70 44 L80 44 L80 112 L90 112 L90 58 L100 58 L100 96 L110 96 L110 66 L120 66 L120 82 L130 82 L130 50 L140 50 L140 104 L150 104 L150 60 L160 60 L160 88 L170 88 L170 40 L180 40 L180 112 L190 112 L190 56 L200 56 L200 100 L210 100 L210 72 L220 72 L220 84 L230 84 L230 48 L240 48 L240 108 L250 108 L250 64 L260 64 L260 94 L270 94 L270 52 L280 52 L280 104 L290 104 L290 66 L300 66 L300 88 L310 88 L310 44 L320 44 L320 114 L330 114 L330 60 L340 60 L340 96 L350 96 L350 70 L360 70 L360 84 L370 84 L370 48 L380 48 L380 106 L390 106 L390 62 L400 62 L400 92 L410 92 L410 38 L420 38 L420 118 L430 118 L430 56 L440 56 L440 100 L450 100 L450 66 L460 66 L460 90 L470 90 L470 50 L480 50 L480 104 L490 104 L490 62 L500 62 L500 94 L510 94 L510 54 L520 54 L520 108 L530 108 L530 70 L540 70 L540 88 L550 88 L550 46 L560 46 L560 110 L570 110 L570 60 L580 60 L580 98 L590 98 L590 68 L600 68 L600 78"/>
-              <path class="am__wave-fill" d="M0 78 L10 78 L10 62 L20 62 L20 90 L30 90 L30 50 L40 50 L40 108 L50 108 L50 70 L60 70 L60 86 L70 86 L70 44 L80 44 L80 112 L90 112 L90 58 L100 58 L100 96 L110 96 L110 66 L120 66 L120 82 L130 82 L130 50 L140 50 L140 104 L150 104 L150 60 L160 60 L160 88 L170 88 L170 40 L180 40 L180 112 L190 112 L190 56 L200 56 L200 100 L210 100 L210 72 L220 72 L220 84 L230 84 L230 48 L240 48 L240 108 L250 108 L250 64 L260 64 L260 94 L270 94 L270 52 L280 52 L280 104 L290 104 L290 66 L300 66 L300 88 L310 88 L310 44 L320 44 L320 114 L330 114 L330 60 L340 60 L340 96 L350 96 L350 70 L360 70 L360 84 L370 84 L370 48 L380 48 L380 106 L390 106 L390 62 L400 62 L400 92 L410 92 L410 38 L420 38 L420 118 L430 118 L430 56 L440 56 L440 100 L450 100 L450 66 L460 66 L460 90 L470 90 L470 50 L480 50 L480 104 L490 104 L490 62 L500 62 L500 94 L510 94 L510 54 L520 54 L520 108 L530 108 L530 70 L540 70 L540 88 L550 88 L550 46 L560 46 L560 110 L570 110 L570 60 L580 60 L580 98 L590 98 L590 68 L600 68 L600 78"/>
+
+      <article class="card card--open">
+        <h3>The blend, on the beat grid</h3>
+        <p>Two analysed tracks, one planner. The incoming deck rides at a single folded rate while its first full-energy phrase is timed to land exactly at the end of the blend.</p>
+        <div class="algo-diagram">
+          <svg class="algo-svg" viewBox="0 0 1200 320" role="img" aria-label="Diagram of an AutoMix blend: outgoing and incoming lanes overlap in a blend window, with a bass swap at the midpoint and a tempo glide afterwards">
+            <rect class="zone" x="380" y="56" width="400" height="152" rx="10"/>
+            <line class="accent-line dash" x1="380" y1="56" x2="380" y2="208"/>
+            <line class="accent-line dash" x1="780" y1="56" x2="780" y2="208"/>
+            <rect class="zone-soft" x="620" y="60" width="160" height="38" rx="6"/>
+            <text class="t-ink" x="60" y="40">OUTGOING</text>
+            <line class="lane" x1="60" y1="78" x2="780" y2="78"/>
+            <g class="tick">
+              <line x1="120" y1="68" x2="120" y2="88"/><line x1="180" y1="68" x2="180" y2="88"/><line x1="240" y1="68" x2="240" y2="88"/><line x1="300" y1="68" x2="300" y2="88"/><line x1="360" y1="68" x2="360" y2="88"/><line x1="420" y1="68" x2="420" y2="88"/><line x1="480" y1="68" x2="480" y2="88"/><line x1="540" y1="68" x2="540" y2="88"/><line x1="600" y1="68" x2="600" y2="88"/><line x1="660" y1="68" x2="660" y2="88"/><line x1="720" y1="68" x2="720" y2="88"/>
+            </g>
+            <g fill="var(--accent)">
+              <polygon points="174,60 186,60 180,70"/><polygon points="414,60 426,60 420,70"/><polygon points="654,60 666,60 660,70"/>
+            </g>
+            <text x="780" y="112" text-anchor="end">mix-out · outro start</text>
+            <text x="60" y="112">phrase = 32 beats · 8 bars</text>
+            <text class="t-ink" x="380" y="142">INCOMING</text>
+            <text x="392" y="170">rate = folded(r, r/2, 2r)</text>
+            <line class="lane" x1="380" y1="188" x2="1140" y2="188"/>
+            <g class="tick">
+              <line x1="440" y1="178" x2="440" y2="198"/><line x1="500" y1="178" x2="500" y2="198"/><line x1="560" y1="178" x2="560" y2="198"/><line x1="620" y1="178" x2="620" y2="198"/><line x1="680" y1="178" x2="680" y2="198"/><line x1="740" y1="178" x2="740" y2="198"/><line x1="800" y1="178" x2="800" y2="198"/><line x1="860" y1="178" x2="860" y2="198"/><line x1="920" y1="178" x2="920" y2="198"/><line x1="980" y1="178" x2="980" y2="198"/><line x1="1040" y1="178" x2="1040" y2="198"/><line x1="1100" y1="178" x2="1100" y2="198"/>
+            </g>
+            <line class="accent-line dash" x1="580" y1="56" x2="580" y2="208"/>
+            <text class="t-accent" x="580" y="234" text-anchor="middle">bass swap &middot; &minus;12 dB at midpoint</text>
+            <path d="M806,168 C850,150 890,146 936,150" fill="none" class="accent-line"/>
+            <polygon points="936,150 922,144 924,158" fill="var(--accent)"/>
+            <text x="806" y="136">glide home &middot; 8 steps &times; 3 s</text>
+            <text class="t-ink" x="380" y="264">blend window = confidence-scaled bars</text>
+            <text x="60" y="298">track time &rarr;</text>
+            <text x="1140" y="298" text-anchor="end">duration = bars &times; 4 beats &times; 60 / BPM</text>
+          </svg>
+        </div>
+        <p class="algo-const">No folded rate in range &rarr; filter mix (HP 1800 Hz out &middot; LP 350 Hz in &middot; &le; 8 bars) &middot; no outgoing grid &rarr; 12 s equal-power crossfade</p>
+      </article>
+
+      <div class="grid" style="margin-top: var(--s-6)">
+        <article class="card card--open span-6 algo-card">
+          <h3>Reading the rhythm</h3>
+          <p>Essentia analyses a 90-second slice in a worker thread &mdash; never on the audio thread.</p>
+          <div class="algo-diagram">
+            <svg class="algo-svg" viewBox="0 0 560 240" role="img" aria-label="Diagram of rhythm analysis: a waveform with a highlighted 90 second analysis window and beat ticks inside it">
+              <rect class="zone" x="188" y="30" width="196" height="140" rx="8"/>
+              <line class="grid-line" x1="20" y1="100" x2="540" y2="100"/>
+              <path d="M20,100 L34,78 L48,92 L62,64 L76,96 L90,52 L104,88 L118,72 L132,98 L146,60 L160,86 L174,70 L188,94 L202,58 L216,84 L230,66 L244,92 L258,50 L272,80 L286,62 L300,90 L314,68 L328,96 L342,56 L356,82 L370,64 L384,88 L398,72 L412,98 L426,60 L440,84 L454,66 L468,90 L482,74 L496,92 L510,80 L524,96 L538,84" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+              <line class="accent-line dash" x1="188" y1="30" x2="188" y2="170"/>
+              <line class="accent-line dash" x1="384" y1="30" x2="384" y2="170"/>
+              <g stroke="var(--accent)" stroke-width="3">
+                <line x1="216" y1="86" x2="216" y2="114"/><line x1="258" y1="86" x2="258" y2="114"/><line x1="300" y1="86" x2="300" y2="114"/><line x1="342" y1="86" x2="342" y2="114"/>
+              </g>
+              <text class="t-ink" x="188" y="20">90 s analysis window</text>
+              <text class="t-accent" x="286" y="148" text-anchor="middle">beat ticks</text>
+              <text x="188" y="192">starts at 20% of the track</text>
+              <text class="t-ink" x="20" y="228">BPM 70&ndash;180 &middot; median IBI &rarr; beatSec &middot; confidence &ge; 0.2</text>
             </svg>
-            <span class="am__playhead"></span>
-            <span class="am__mix-point">Bass swap</span>
           </div>
-          <div class="am__meters">
-            <div class="am__meter"><span>Phase lock</span><span class="am__status"><i></i>Aligned</span></div>
-            <div class="am__meter"><span>Blend</span><span>Equal power</span></div>
-            <div class="am__meter"><span>Next transition</span><span>at 3:24</span></div>
+          <p class="algo-const">confidence = clamp(1 &minus; 3&middot;(deviation / mean IBI)) &middot; intro/outro at 1.15&times; median RMS energy (250 ms frames)</p>
+        </article>
+
+        <article class="card card--open span-6 algo-card">
+          <h3>Lyrics on the audio clock</h3>
+          <p>The same <code>currentTime</code> drives the words at 60 fps &mdash; seeks and blends stay in sync by construction.</p>
+          <div class="algo-diagram">
+            <svg class="algo-svg" viewBox="0 0 560 240" role="img" aria-label="Diagram of synced lyrics: sung lines filled, the active line partially swept word by word, and a smoothstep hand-off curve">
+              <text x="90" y="36">line active when timestamp &le; t + 0.25 s</text>
+              <text class="t-ink" x="20" y="69">L1</text>
+              <rect x="90" y="52" width="300" height="26" rx="7" fill="none" stroke="var(--line-strong)" stroke-width="1.5"/>
+              <rect x="90" y="52" width="300" height="26" rx="7" fill="var(--ink)" opacity="0.85"/>
+              <text class="t-ink" x="20" y="119">L2</text>
+              <rect x="90" y="102" width="300" height="26" rx="7" fill="none" stroke="var(--line-strong)" stroke-width="1.5"/>
+              <rect x="90" y="102" width="300" height="26" rx="7" fill="var(--ink)" opacity="0.85"/>
+              <text class="t-ink" x="20" y="169">L3</text>
+              <rect x="90" y="152" width="340" height="26" rx="7" fill="none" stroke="var(--line-strong)" stroke-width="1.5"/>
+              <rect x="90" y="152" width="212" height="26" rx="7" fill="var(--accent)" opacity="0.8"/>
+              <g stroke="var(--bg)" stroke-width="2">
+                <line x1="140" y1="156" x2="140" y2="174"/><line x1="190" y1="156" x2="190" y2="174"/><line x1="240" y1="156" x2="240" y2="174"/>
+              </g>
+              <text x="446" y="169">word sweep p</text>
+              <line class="grid-line" x1="90" y1="214" x2="480" y2="214"/>
+              <path d="M90,212 C180,212 260,180 480,180" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+              <circle cx="480" cy="180" r="4" fill="var(--accent)"/>
+              <circle cx="90" cy="212" r="4" fill="var(--ink)"/>
+              <text x="90" y="234">hand-off: smoothstep over the last min(2.2 s, gap / 2)</text>
+            </svg>
           </div>
-          <div class="am__foot"><span>Crossfade 8 bars</span><span>Bass swap at bar 4</span><span>Signalsmith stretch</span></div>
-        </div>
+          <p class="algo-const">word fill p = (now &minus; start) / (end &minus; start) &middot; hand-off eased raw&sup2;(3 &minus; 2&middot;raw)</p>
+        </article>
       </div>
-    </div></div>
+
+      <article class="card card--open algo-card" style="margin-top: var(--s-6)">
+        <h3>From request to speaker</h3>
+        <p>Every element sits at unity &mdash; the graph, not the element volume, carries the level, so one deck can be bass-cut while the other keeps its kick.</p>
+        <div class="algo-chain">
+          <div class="algo-node"><span class="n-idx">01</span><span class="n-name">Resolve</span><span class="n-sub">Music client &middot; itag 251 Opus ~160 kbps</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">02</span><span class="n-name">Decipher</span><span class="n-sub">isolated VM, no host objects</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">03</span><span class="n-name">Fallback</span><span class="n-sub">iOS client &middot; plain AAC URLs</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">04</span><span class="n-name">MediaElementSource</span><span class="n-sub">per deck, element at volume 1</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">05</span><span class="n-name">3-band EQ</span><span class="n-sub">250 Hz &middot; 1 kHz Q0.6 &middot; 4 kHz</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">06</span><span class="n-name">Sweep</span><span class="n-sub">high-pass &amp; low-pass pair</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">07</span><span class="n-name">AutoMix gain</span><span class="n-sub">cos / sin equal-power curves</span></div><span class="arr">&rarr;</span>
+          <div class="algo-node"><span class="n-idx">08</span><span class="n-name">Fader &rarr; Master</span><span class="n-sub">to the output you pick</span></div>
+        </div>
+        <p class="algo-const">All automation scheduled on the AudioContext clock &middot; beat servo: 6 ms deadband, &plusmn;3% nudges, seek beyond 250 ms</p>
+      </article>
+    </div>
   </section>
 
-  <section class="section features-section" id="features" aria-labelledby="features-h">
+  <section class="section g2" id="features" aria-labelledby="features-h">
     <div class="wrap">
-      <div class="section-head features-head">
-        <p class="sec-label"><span>03</span> Inside the player</p>
-        <h2 id="features-h">Built for listening, not browsing.</h2>
-        <p>Queue, lyrics and search are one keystroke away.</p>
+      <div class="group">
+        <div class="section-head section-head--split">
+          <h2 id="features-h">Features a browser tab gets wrong. <span class="muted">Search, library and sound in Wavy.</span></h2>
+          <a class="link" href="#film">Watch the film</a>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6" id="feat-search">
+            <h3>Search in Wavy finds any track in one field</h3>
+            <p>Songs, albums, artists and playlists, from one search box.</p>
+            <div class="panel"><picture><source media="(max-width: 1023px)" srcset="assets/screenshots/wavy-search-square-960.webp"><img class="frame__img" src="assets/screenshots/wavy-search-960.webp" srcset="assets/screenshots/wavy-search-960.webp 960w, assets/screenshots/wavy-search-1280.webp 1280w" sizes="(max-width: 639px) calc(100vw - 48px), (max-width: 1023px) 92vw, 628px" width="1704" height="1078" alt="Search results for songs, albums, artists and playlists in Wavy" loading="lazy" decoding="async" data-source="client" data-subject="search results"></picture></div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Wavy library syncs likes and playlists</h3>
+            <p>Playlists and likes from your YouTube Music account, synced both ways.</p>
+            <div class="panel"><picture><source media="(max-width: 1023px)" srcset="assets/screenshots/wavy-library-square-960.webp"><img class="frame__img" src="assets/screenshots/wavy-library-960.webp" srcset="assets/screenshots/wavy-library-960.webp 960w, assets/screenshots/wavy-library-1280.webp 1280w, assets/screenshots/wavy-library-1600.webp 1600w" sizes="(max-width: 639px) calc(100vw - 48px), (max-width: 1023px) 92vw, 628px" width="1704" height="1078" alt="Wavy library with liked songs, playlists, recently played and listening history" loading="lazy" decoding="async" data-source="client" data-subject="library"></picture></div>
+          </article>
+        </div>
       </div>
-      <div class="grid features">
-        <article class="card card--open feature span-4">
-          <h3>A queue you can drive</h3>
-          <p>Append, reorder or remove a track while the music keeps playing.</p>
-          <div class="panel feature-panel" aria-hidden="true">
-            <div class="fp-head"><span>Queue</span><span>5 tracks · 19 min</span></div>
-            <div class="fp-queue">
-              <div class="fp-queue__row is-playing"><span class="fp-grip">⋮⋮</span><span class="fp-num">1</span><span class="fp-name">Violet Hours<small>Mira Vale</small></span><span class="fp-dur">3:48</span></div>
-              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">2</span><span class="fp-name">Static Bloom<small>Nova Grey</small></span><span class="fp-dur">4:12</span></div>
-              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">3</span><span class="fp-name">Night Bus<small>Harbor Line</small></span><span class="fp-dur">3:21</span></div>
-              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">4</span><span class="fp-name">Afterglow<small>Mira Vale</small></span><span class="fp-dur">4:05</span></div>
-              <div class="fp-queue__row"><span class="fp-grip">⋮⋮</span><span class="fp-num">5</span><span class="fp-name">Paper Moons<small>Mira Vale</small></span><span class="fp-dur">2:58</span></div>
-            </div>
-            <div class="fp-foot"><span>Drag to reorder</span><span>AutoMix · 0:24</span></div>
-          </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6" id="feat-automix">
+          <h3>AutoMix blends on the beat grid</h3>
+          <p>Crossfade, or AutoMix on the beat grid. Six seconds of overlap by default.</p>
+          <div class="panel"><picture><source media="(max-width: 1023px)" srcset="assets/screenshots/wavy-automix-square-960.webp"><img class="frame__img" src="assets/screenshots/wavy-automix-960.webp" srcset="assets/screenshots/wavy-automix-960.webp 960w, assets/screenshots/wavy-automix-1280.webp 1280w" sizes="(max-width: 639px) calc(100vw - 48px), (max-width: 1023px) 92vw, 628px" width="1704" height="1078" alt="Wavy Settings, Transitions: crossfade or AutoMix, with a six-second overlap" loading="lazy" decoding="async" data-source="client" data-subject="transitions settings"></picture></div>
         </article>
-        <article class="card card--open feature span-4">
-          <h3>Lyrics that keep time</h3>
-          <p>Syllable, word and line timing for the lyrics your account provides.</p>
-          <div class="panel feature-panel feature-lyrics" aria-hidden="true">
-            <div class="fp-head"><span>Lyrics</span><span>Synced</span></div>
-            <div class="lyric-stack">
-              <p class="lyric-line is-past">Streetlights folding into the rain</p>
-              <p class="lyric-line is-past">I kept the window down</p>
-              <p class="lyric-line is-now">Violet hours, hold the line</p>
-              <p class="lyric-line">Every signal turns to gold</p>
-              <p class="lyric-line is-next">And the night keeps time</p>
-            </div>
-            <div class="fp-foot"><span>Line 18 of 32</span><span>Word timing</span></div>
-          </div>
-        </article>
-        <article class="card card--open feature span-4">
-          <h3>Search, then play</h3>
-          <p>Songs, albums, artists and playlists from one field, without leaving the player.</p>
-          <div class="panel feature-panel feature-search" aria-hidden="true">
-            <div class="fp-head"><span>Search</span><span>Ctrl K</span></div>
-            <div class="fp-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>mira vale</span><i></i></div>
-            <div class="fp-results">
-              <div class="fp-result"><span class="fp-cover fp-cover--a">MV</span><span>Mira Vale<small>Artist</small></span><span>›</span></div>
-              <div class="fp-result"><span class="fp-cover fp-cover--b"></span><span>Violet Hours<small>Song · Low Tide</small></span><span>›</span></div>
-              <div class="fp-result"><span class="fp-cover fp-cover--c"></span><span>Low Tide<small>Album · 8 tracks</small></span><span>›</span></div>
-            </div>
-            <div class="fp-foot"><span>Top result</span><span>Enter to play</span></div>
-          </div>
+        <article class="card card--row card--open span-6" id="feat-diagram">
+          <h3>Playback graph in Wavy sends sound to your output</h3>
+          <p>Wavy mixes blends on the audio clock, to the output you pick.</p>
+          <div class="panel"><div class="dg" data-dg-still data-diagram='{"layout":"lanes","alt":"One stream enters the playback graph, then leaves by the built-in output, a USB DAC or Bluetooth.","curve":"curve","input":{"label":"Stream","meta":"YouTube Music"},"core":{"label":"Playback graph"},"lanes":[{"label":"Built-in output","meta":"This PC"},{"label":"USB DAC","meta":"External"},{"label":"Bluetooth","meta":"Wireless"}],"output":{"label":"Heard","done":true}}'></div></div>
         </article>
       </div>
     </div>
   </section>
 
-  <section class="section ground-inverse statement" id="under-the-hood" data-moment="word-highlight" aria-labelledby="hood-label" style="--h:1">
+  <section class="section statement" id="statement" data-moment="letters-assemble" aria-labelledby="statement-h">
     <div class="wrap">
-      <div class="stmt">
-        <p class="t-label" id="hood-label">Under the hood</p>
-        <p class="mo-wh__text">No webview. No iframe. Wavy renders the player, resolves the stream and runs its own <strong>playback graph</strong>, then mixes the next track in on the <strong>audio clock</strong>.</p>
-      </div>
-      <ol class="signal-path" aria-label="Signal path">
-        <li><span>01</span>Renderer</li>
-        <li><span>02</span>Provider</li>
-        <li><span>03</span>Playback graph</li>
-        <li><span>04</span>Audio output</li>
+      <h2 class="mo-la__type" id="statement-h">No webview. No iframe in Wavy.</h2>
+      <p class="mo-la__sub">Wavy renders the player, resolves its own streams and mixes the next track in on the audio clock.</p>
+      <ol class="grid statement-path">
+        <li class="span-3"><span>01</span>Renderer</li>
+        <li class="span-3"><span>02</span>Provider</li>
+        <li class="span-3"><span>03</span>Playback graph</li>
+        <li class="span-3"><span>04</span>Audio output</li>
       </ol>
     </div>
   </section>
 
-  <section class="section chapter" id="library" aria-labelledby="library-h">
+  <section class="section" id="film" aria-labelledby="film-h">
     <div class="wrap">
-      <div class="grid chapter-head">
-        <div class="span-5">
-          <p class="sec-label"><span>04</span> Your library</p>
-          <h2 id="library-h">Playlists and likes stay in sync.</h2>
-        </div>
-        <div class="span-6 start-7 chapter-head__copy">
-          <p>Sign in with Google and your YouTube Music playlists open in the library. Likes work both ways, and Wavy restores your session when you reopen it.</p>
-          <a class="link" href="#questions">Read the FAQ</a>
-        </div>
+      <div class="section-head">
+        <h2 id="film-h">The whole Wavy film in thirty seconds</h2>
+        <p>Search, lyrics, the queue and AutoMix, one pass through the app as recorded.</p>
       </div>
-      <div class="libwin" role="img" aria-label="The Wavy library showing a playlist called Late Shift, a sleeve of a vintage synthesizer and four synced tracks.">
-        <div class="libwin__bar"><span class="libwin__left"><span class="win__lights"><i></i><i></i><i></i></span>Wavy / Library</span><span class="libwin__right"><span>Signed in with Google</span><span class="libwin__sync">Synced</span></span></div>
-        <div class="libwin__body">
-          <aside class="librail">
-            <p class="liblabel">Your library</p>
-            <span class="librail__row is-active"><span>Liked songs</span><small>214</small></span>
-            <span class="librail__row"><span>Low Tide</span><small>8</small></span>
-            <span class="librail__row"><span>Late Shift</span><small>18</small></span>
-            <span class="librail__row"><span>Morning Static</span><small>24</small></span>
-            <p class="liblabel liblabel--second">Playlists</p>
-            <span class="librail__row"><span>After Static</span><small>12</small></span>
-            <span class="librail__row"><span>Night Bus</span><small>9</small></span>
-            <span class="librail__row"><span>Slow Signals</span><small>31</small></span>
-          </aside>
-          <div class="libmain">
-            <div class="libhead">
-              <div class="libcover"><img src="assets/img/photo-f52248608-500.webp" srcset="assets/img/photo-f52248608-500.webp 500w, assets/img/photo-f52248608-960.webp 960w" sizes="96px" width="500" height="322" alt="A vintage analogue synthesizer with a white keyboard, cropped to its left panel" loading="lazy" decoding="async" data-source="stand-in" data-subject="stand-in"></div>
-              <div class="libhead__copy"><p class="liblabel">Playlist · synced</p><p class="libtitle">Late Shift</p><p class="libmeta">18 tracks · 1 hr 12 min · updated just now</p></div>
-              <span class="libplay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></span>
-            </div>
-            <div class="librows">
-              <div class="librow is-current"><span class="librow__num">1</span><span class="librow__name">Violet Hours<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♥</span><span class="librow__time">3:48</span></div>
-              <div class="librow"><span class="librow__num">2</span><span class="librow__name">Static Bloom<small>Nova Grey</small></span><span class="librow__album">After Static</span><span class="librow__like">♡</span><span class="librow__time">4:12</span></div>
-              <div class="librow"><span class="librow__num">3</span><span class="librow__name">Night Bus<small>Harbor Line</small></span><span class="librow__album">Night Bus</span><span class="librow__like">♥</span><span class="librow__time">3:21</span></div>
-              <div class="librow"><span class="librow__num">4</span><span class="librow__name">Afterglow<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♥</span><span class="librow__time">4:05</span></div>
-              <div class="librow"><span class="librow__num">5</span><span class="librow__name">Slow Signals<small>Harbor Line</small></span><span class="librow__album">Night Bus</span><span class="librow__like">♡</span><span class="librow__time">3:54</span></div>
-              <div class="librow"><span class="librow__num">6</span><span class="librow__name">Paper Moons<small>Mira Vale</small></span><span class="librow__album">Low Tide</span><span class="librow__like">♡</span><span class="librow__time">2:58</span></div>
-            </div>
+      <!-- CLIENT FILE film: assets/video/wavy-intro.mp4 (1920x1080, 30 s) and assets/video/wavy-intro-poster.jpg (its poster) -->
+      <figure class="frame frame--photo fit-screen">
+        <video class="frame__img" controls playsinline preload="metadata" poster="assets/video/wavy-intro-poster.jpg" aria-label="Wavy intro film, thirty seconds: search, lyrics, the queue and AutoMix">
+          <source src="assets/video/wavy-intro.mp4" type="video/mp4">
+        </video>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="terminal" aria-labelledby="terminal-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5 stack-5">
+          <h2 id="terminal-h">Wavy in your terminal</h2>
+          <p>ASCII album art, a spectrum from the real audio, lyrics in sync. Cache and RAM stay on screen, songs replay from ~/.wavy-terminal.</p>
+          <p class="term-cmds">$ npm install -g wavy-terminal<br>$ wavy</p>
+          <p>Press / to search, Enter to play, ? for all keys. No Node.js? The README has a one-line installer.</p>
+          <p><a class="link" href="https://github.com/indranil098/wavy/releases/latest">Get Wavy Terminal</a></p>
+        </div>
+        <figure class="frame frame--split span-6 start-7">
+          <div class="stage">
+            <img class="at-corner to-edge" style="--ax:56px;--ay:56px;width:720px;max-width:none" src="assets/terminal-preview.webp" width="1180" height="780" alt="Wavy Terminal: ASCII album art, a spectrum meter, the queue, and cache and RAM usage in the resources panel" decoding="async" data-source="client" data-subject="terminal preview">
           </div>
-        </div>
-      </div>
-      <div class="chapter-facts">
-        <div><b>Two-way likes</b><span>Like here, like on the web.</span></div>
-        <div><b>Google sign-in</b><span>No separate Wavy account.</span></div>
-        <div><b>Session restore</b><span>Pick up where you left off.</span></div>
-        <div><b>Lossless on Premium</b><span>The best stream your account allows.</span></div>
+        </figure>
       </div>
     </div>
   </section>
 
-  <section class="section faq-section" id="questions" aria-labelledby="questions-h">
-    <div class="wrap"><div class="grid faq-grid">
-      <div class="span-4 faq-copy">
-        <p class="sec-label"><span>05</span> Questions</p>
-        <h2 id="questions-h">Questions, answered.</h2>
-        <p>Everything below is in the README or the source.</p>
-        <a class="link" href="https://github.com/indranil098/wavy#readme">Read the README</a>
+  <section class="section" id="questions" aria-labelledby="questions-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5 stack-5">
+          <h2 id="questions-h">Questions</h2>
+          <p class="muted">Price, accounts, platforms and sound.</p>
+          <p><a class="link" href="https://github.com/indranil098/wavy#readme">Read the README</a></p>
+          <div class="faq-icons" aria-hidden="true"><img src="assets/icons/windows.svg" alt="" width="34" height="34"><img src="assets/icons/apple.svg" alt="" width="34" height="34"><img src="assets/icons/linux-tux.svg" alt="" width="34" height="34"></div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Is Wavy an official YouTube Music app?</h3><p>No. Wavy is an independent, open-source desktop client. YouTube Music is a trademark of Google LLC; Wavy is not affiliated with or endorsed by Google.</p></div>
+          <div class="faq__item"><h3>Is Wavy free?</h3><p>Yes. It is free and open source under AGPL-3.0-only. Download a build from GitHub Releases or build it from the source.</p></div>
+          <div class="faq__item"><h3>Do I need YouTube Premium?</h3><p>No. Premium accounts can use the higher-quality and lossless formats, and Wavy plays the best stream your account allows.</p></div>
+          <div class="faq__item"><h3>Can friends see my Wavy listening on Discord?</h3><p>Yes, if you switch it on. Settings, then Connections, shows the current track on your Discord profile with a live progress bar. Discord needs to be running on the same PC.</p></div>
+          <div class="faq__item"><h3>Does Wavy support a USB DAC?</h3><p>Yes. Settings lists built-in, USB DAC and Bluetooth outputs, and Direct keeps EQ and sweeps off. Exclusive bit-perfect mode needs a native WASAPI or ASIO engine, so Wavy does not claim it.</p></div>
+        </div>
       </div>
-      <div class="faq span-7 start-6">
-        <div class="faq__item"><h3>Is Wavy an official YouTube Music app?</h3><p>No. Wavy is an independent, open-source desktop client. YouTube Music is a trademark of Google LLC; Wavy is not affiliated with or endorsed by Google.</p></div>
-        <div class="faq__item"><h3>Do I need YouTube Premium?</h3><p>Not to use Wavy. Premium accounts unlock the higher-quality and lossless formats, and Wavy plays the best stream your account allows.</p></div>
-        <div class="faq__item"><h3>Can I use a USB DAC?</h3><p>Yes. Settings lists built-in, USB DAC and Bluetooth outputs, and Direct removes Wavy's EQ and sweeps. Bit-perfect exclusive access needs a native WASAPI/ASIO engine, so Wavy calls its cleanest path Direct, not bit-perfect.</p></div>
-        <div class="faq__item"><h3>Which platforms does it run on?</h3><p>Windows, macOS and Linux, installed from GitHub Releases. Builds check for updates on launch and apply them when you restart or close the app.</p></div>
-        <div class="faq__item"><h3>Is Wavy free?</h3><p>Yes. It is free and open source under AGPL-3.0-only. Read the source, build it yourself, or install the latest release.</p></div>
-        <div class="faq__item"><h3>Does my library stay in sync?</h3><p>Wavy signs in to your YouTube Music account. Playlists and likes come from that account, likes work both ways, and your last session is restored when you reopen the app.</p></div>
-      </div>
-    </div></div>
+    </div>
   </section>
 </main>
 
-<footer class="footer closing footer--dark ground-inverse" id="download" aria-labelledby="close-h">
+<footer class="closing footer--statement" id="contact" aria-labelledby="close-h">
   <div class="wrap">
-    <div class="closing__cta close--word">
-      <div class="section-head close-head">
-        <p class="t-label">Get Wavy</p>
-        <h2 id="close-h">The desktop player for YouTube Music.</h2>
-        <p>Free and open source. Windows, macOS and Linux.</p>
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Get Wavy for your desktop</h2>
+        <p class="t-small muted">Free and open source for Windows, macOS and Linux.</p>
       </div>
-      <a class="btn btn--primary btn--xl" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
-      <p class="close__word" aria-hidden="true">Wavy</p>
+      <a class="btn btn--primary btn--xl" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
     <div class="closing__links">
       <div class="grid">
-        <div class="span-4 footer-company">
-          <a class="footer__mark" href="#top" aria-label="Wavy, back to top"><img src="assets/wavy-mark.png" alt="" width="28" height="28"></a>
-          <p class="footer__lede">A first-party desktop player for YouTube Music.</p>
-          <div class="socials"><a href="https://github.com/indranil098/wavy" aria-label="Wavy on GitHub"><img src="assets/icons/github.svg" alt="" width="16" height="16"></a></div>
+        <div class="span-6 stack-4">
+          <a class="foot-word" href="#top">Wavy</a>
+          <p class="footer__lede">A desktop player for YouTube Music.</p>
         </div>
-        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#player">Player</a></li><li><a href="#automix">AutoMix</a></li><li><a href="#library">Library</a></li><li><a href="#questions">Questions</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/indranil098/wavy">GitHub</a></li><li><a href="https://github.com/indranil098/wavy/releases">Releases</a></li><li><a href="https://github.com/indranil098/wavy/blob/main/LICENSE">Licence</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Install</h3><ul><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/windows.svg" alt="" width="14" height="14">Windows</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/apple.svg" alt="" width="14" height="14">macOS</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest"><img src="assets/icons/linux-tux.svg" alt="" width="14" height="14">Linux</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="https://github.com/indranil098/wavy#readme">Read the README</a></li><li><a href="https://github.com/indranil098/wavy/issues">Report an issue</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Player</h3><ul><li><a href="#app">The window</a></li><li><a href="#features">Features</a></li><li><a href="#film">The film</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>More</h3><ul><li><a href="#algorithms">Algorithms</a></li><li><a href="#terminal">Terminal</a></li><li><a href="#questions">Questions</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest">Download</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/indranil098/wavy">GitHub</a></li><li><a href="https://github.com/indranil098/wavy/releases/latest">Releases</a></li><li><a href="https://github.com/indranil098/wavy#readme">README</a></li></ul></div>
       </div>
       <div class="footer__legal">
-        <span>© 2026 Wavy · AGPL-3.0-only</span>
-        <span>YouTube Music is a trademark of Google LLC. Wavy is not affiliated with Google.</span>
-        <a class="credits" href="credits.html">Photographs via Wikimedia Commons</a>
+        <span>&copy; 2026 Wavy &nbsp;&middot;&nbsp; YouTube Music is a trademark of Google LLC. Wavy is not affiliated with Google. &nbsp;&middot;&nbsp; <a href="credits.html">Credits</a></span>
+        <div class="socials"></div>
       </div>
     </div>
   </div>
 </footer>
 
+<nav class="actionbar" aria-label="Quick actions">
+  <a class="btn btn--primary" href="https://github.com/indranil098/wavy/releases/latest">Download Wavy</a>
+</nav>
+
 <script type="module" src="assets/system.js"></script>
-<script type="module" src="assets/layout/layout.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+<script src="assets/vendor/lenis.min.js"></script>
+<script>
+// Lenis smooth scroll (vendored locally under assets/vendor — no CDN script). Skipped when reduced motion is preferred;
+// native scrolling (and every scroll-driven animation on the page) keeps working either way.
+let lenis = null;
+if (window.Lenis && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  lenis = new Lenis({ lerp: 0.15, smoothWheel: true });
+  window.lenis = lenis;
+  // Drive Lenis only while it is actually animating; a settled page stops burning frames.
+  let rafId = null, idleFrames = 0, lastY = -1;
+  const step = (t) => {
+    lenis.raf(t);
+    // Stop only once Lenis itself is settled. Comparing bare scroll values was the
+    // glitch: during the lerp tail the rounded value can repeat for a few frames
+    // while Lenis is still animating, the driver stopped early, and the next wheel
+    // tick restarted it with a visible judder leaving the hero.
+    if (!lenis.isScrolling && lenis.scroll === lastY) { if (++idleFrames >= 3) { rafId = null; return; } }
+    else { idleFrames = 0; lastY = lenis.scroll; }
+    rafId = requestAnimationFrame(step);
+  };
+  const kick = () => { if (rafId == null) { idleFrames = 0; lastY = -1; rafId = requestAnimationFrame(step); } };
+  addEventListener('wheel', kick, { passive: true });
+  addEventListener('touchstart', kick, { passive: true });
+  addEventListener('keydown', kick);
+  addEventListener('scroll', kick, { passive: true });
+  kick();
+  document.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => {
+    const id = a.getAttribute('href');
+    if (!id || id.length < 2) return;
+    const target = document.querySelector(id);
+    if (!target) return;
+    e.preventDefault();
+    lenis.scrollTo(target, { offset: -72 });
+  }));
+}
+// The headline mark's eyes follow the cursor, wander when idle and blink on a timer.
+const eyes = document.querySelector('.ly-mark');
+if (eyes && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  let lastMove = 0, rafId = 0;
+  const setEyes = (x, y) => { eyes.style.setProperty('--eye-x', x.toFixed(2) + 'px'); eyes.style.setProperty('--eye-y', y.toFixed(2) + 'px'); };
+  let scrollLockUntil = 0;
+  addEventListener('scroll', () => { scrollLockUntil = performance.now() + 200; }, { passive: true });
+  addEventListener('mousemove', (e) => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0; lastMove = performance.now();
+      if (performance.now() < scrollLockUntil) return; // no layout reads mid-scroll: they force a reflow and judder the frame
+      const r = eyes.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight) return;
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy) || 1, m = Math.min(d / 60, 1) * 3.2;
+      setEyes(dx / d * m, dy / d * m * 0.7);
+    });
+  }, { passive: true });
+  setInterval(() => { if (performance.now() - lastMove > 2600) setEyes((Math.random() * 2 - 1) * 3, (Math.random() * 2 - 1) * 1.6); }, 1800);
+  (function blink() { setTimeout(() => { eyes.classList.add('blink'); setTimeout(() => eyes.classList.remove('blink'), 130); blink(); }, 2400 + Math.random() * 2800); })();
+}
+// Hide the hero window's WebGL layers while the window is off screen: invisible pixels
+// still cost redraws (laptop battery, and raster headroom on weak GPUs).
+{
+  const heroWin = document.querySelector('.hero__window');
+  const layers = heroWin ? heroWin.querySelectorAll('canvas') : [];
+  if (heroWin && layers.length && 'IntersectionObserver' in window) {
+    new IntersectionObserver((entries) => entries.forEach((e) => {
+      layers.forEach((c) => { c.style.visibility = e.isIntersecting ? '' : 'hidden'; });
+    }), { rootMargin: '240px' }).observe(heroWin);
+  }
+}
+</script>
+<script src="assets/navpanel.js"></script>
 </body>
 </html>

@@ -44,6 +44,6 @@ The pattern used by the serverless tools is the one that fits Wavy: WebRTC data 
 
 ## Not in this pass
 
-- Mobile / Android. The existing mobile code is untouched.
+- Mobile / Android. The Android app was removed from this tree; Listen Together is desktop-only.
 - Account-backed persistence. A room lives only as long as the desktop app and the code holder keep it open.
 - A private relay deployment. Wavy currently uses the default public Nostr relays; self-hosting a relay is the next step for a fully private deployment.

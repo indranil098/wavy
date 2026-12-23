@@ -15,12 +15,14 @@
 import { Innertube } from 'youtubei.js';
 import type { LyricLine } from '../../shared/types';
 import { getClient } from './youtube';
+import { fetchChecked, readJsonCapped } from '../http';
 
 const MUSIC_BROWSE = 'https://music.youtube.com/youtubei/v1/browse';
 // the public WEB_REMIX key embedded in every music.youtube.com page load
 const MUSIC_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
 const ANDROID_MUSIC_VERSION = '7.03.52';
 const ANDROID_MUSIC_UA = `com.google.android.apps.youtube.music/${ANDROID_MUSIC_VERSION} (Linux; U; Android 14; en_US; Pixel 7 Build/UQ1A.240105.004) gzip`;
+const BROWSE_MAX_BYTES = 4 * 1024 * 1024;
 
 interface TimedCue {
   lyricLine?: string;
@@ -111,7 +113,7 @@ async function timedLyrics(browseId: string, client: Innertube): Promise<LyricLi
     },
     browseId
   };
-  const res = await fetch(`${MUSIC_BROWSE}?prettyPrint=false&alt=json&key=${MUSIC_KEY}`, {
+  const res = await fetchChecked(`${MUSIC_BROWSE}?prettyPrint=false&alt=json&key=${MUSIC_KEY}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -124,7 +126,7 @@ async function timedLyrics(browseId: string, client: Innertube): Promise<LyricLi
     signal: AbortSignal.timeout(8000)
   });
   if (!res.ok) return [];
-  return timedLines(await res.json());
+  return timedLines(await readJsonCapped(res, BROWSE_MAX_BYTES).catch(() => ({})));
 }
 
 export async function fetchYouTubeMusicLyrics(videoId: string): Promise<LyricLine[] | null> {

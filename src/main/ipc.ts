@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, net, app } from 'electron';
+import { ipcMain, BrowserWindow, app } from 'electron';
 import { resolveForPlayback } from './resolver';
 import { getLyrics } from './providers/lyrics';
 import { LYRICS_SOURCES } from './providers/lyricsSources';
@@ -25,7 +25,8 @@ import {
   openImportedFolder
 } from './importedDownloads';
 import { checkForUpdate, installUpdate } from './updater';
-import { fetchImageDataUrl } from './imgdata';
+import { cacheImage, fetchImageDataUrl } from './imgdata';
+import { safeNetFetch } from './safeNet';
 import { withTrustedSenderGuard } from './trustedSender';
 import { openExternalHttps } from './windowGuards';
 import { logError, mainLog } from './log';
@@ -279,7 +280,7 @@ export function registerIpc() {
         continue;
       }
       try {
-        const res = await net.fetch(stream.url, { signal: AbortSignal.timeout(OPUS_FETCH_TIMEOUT_MS) });
+        const res = await safeNetFetch(stream.url, { signal: AbortSignal.timeout(OPUS_FETCH_TIMEOUT_MS) });
         if (!res.ok) {
           console.warn(`[wavy] opus-bytes ${id} attempt ${attempt + 1}: HTTP ${res.status}`);
           continue;
@@ -420,8 +421,23 @@ export function registerIpc() {
 
   ipcMain.handle(
     'wavy:lyrics',
-    (_e, input: { videoId: string; title: string; author: string; album?: string; duration?: number; provider?: string }) =>
-      getLyrics(input, input.provider ?? 'auto')
+    (
+      _e,
+      input: {
+        videoId: string;
+        title: string;
+        author: string;
+        album?: string;
+        duration?: number;
+        provider?: string;
+        apiKey?: string;
+      }
+    ) =>
+      getLyrics(
+        input,
+        input.provider ?? 'auto',
+        typeof input.apiKey === 'string' ? input.apiKey.trim().slice(0, 256) : undefined
+      )
   );
 
   ipcMain.handle('wavy:library:get', () => {
@@ -467,23 +483,19 @@ export function registerIpc() {
   // CORS-proof image bytes for canvas color extraction — proxied through main
   // (re-insertion LRU: clearing wholesale used to evict the art on screen)
   const imgCache = new Map<string, string>();
-  const IMG_CACHE_CAP = 200;
   ipcMain.handle('wavy:imgdata', async (_e, url: string) => {
-    const hit = imgCache.get(url);
+    const key = String(url ?? '');
+    const hit = imgCache.get(key);
     if (hit) {
-      imgCache.delete(url);
-      imgCache.set(url, hit);
+      imgCache.delete(key);
+      imgCache.set(key, hit);
       return hit;
     }
-    // Policy (public hosts only, capped, magic-byte sniffed, redirects
-    // re-checked) lives in imgdata.ts — this handler is only the cache.
-    const dataUrl = await fetchImageDataUrl(url);
-    imgCache.set(url, dataUrl);
-    while (imgCache.size > IMG_CACHE_CAP) {
-      const oldest = imgCache.keys().next().value;
-      if (oldest === undefined) break;
-      imgCache.delete(oldest);
-    }
+    // Policy (allowlisted artwork hosts, https only, capped, magic-byte
+    // sniffed, redirects re-checked) lives in imgdata.ts — this handler is
+    // only the bounded cache.
+    const dataUrl = await fetchImageDataUrl(key);
+    cacheImage(imgCache, key, dataUrl);
     return dataUrl;
   });
 

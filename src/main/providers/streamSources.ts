@@ -7,6 +7,7 @@ import type { QualityInfo } from '../../shared/types';
 import type { AddonRef } from '../../shared/addons';
 import { DEFAULT_ADDONS } from '../../shared/addons';
 import { isAllowedReplyUrl, normaliseEgressBase } from '../egress';
+import { fetchChecked, readJsonCapped, readPrefix } from '../http';
 
 export interface ResolvedStream {
   url: string;
@@ -31,6 +32,10 @@ type MatchInput = { title: string; author: string; album?: string; duration?: nu
 export const MIN_CONFIDENCE = 0.75;
 /** Duration gaps beyond this are treated as a different recording. */
 const MAX_DURATION_DELTA = 10;
+
+/** Remote JSON for one add-on or the registry is small — cap what a host can make main buffer. */
+const ADDON_JSON_MAX_BYTES = 1024 * 1024;
+const REGISTRY_JSON_MAX_BYTES = 4 * 1024 * 1024;
 
 /* -------------------------------------------------------- circuit breaker */
 
@@ -293,9 +298,9 @@ async function basePool(): Promise<MonoEndpoint[]> {
     return monoPoolCache.endpoints;
   }
   try {
-    const res = await fetch(MONO_SOURCES_URL, { signal: AbortSignal.timeout(8000) });
+    const res = await fetchChecked(MONO_SOURCES_URL, { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
-      const pool = monoPoolFromRegistry(await res.json());
+      const pool = monoPoolFromRegistry(await readJsonCapped(res, REGISTRY_JSON_MAX_BYTES));
       if (pool.length) {
         monoPoolCache = { endpoints: pool, ts: Date.now() };
         return pool;
@@ -460,14 +465,15 @@ async function probeQuality(
 
   // The opening bytes are the only trustworthy statement of the format.
   try {
-    const head = await fetch(url, {
+    const head = await fetchChecked(url, {
       headers: { Range: 'bytes=0-15' },
       signal: AbortSignal.timeout(6000)
     });
     noteHostResult(url, head.status);
     if (!head.ok && head.status !== 405 && head.status !== 501 && head.status !== 416) dead = true;
     if (head.ok) {
-      magic = new Uint8Array(await head.arrayBuffer());
+      // A host may ignore Range — read the magic prefix, never the whole file.
+      magic = await readPrefix(head, 64);
       // A ranged answer states the whole file only in Content-Range; without it
       // the length is just this slice and would read as a nonsense bitrate.
       const range = head.headers.get('content-range') ?? '';
@@ -531,7 +537,7 @@ async function searchHost(
   ): Promise<{ hits: MonoHit[]; dialect: MonoDialect } | null> => {
     const url = monoSearchUrl({ base: ep.base, dialect }, query);
     try {
-      const res = await fetch(url, {
+      const res = await fetchChecked(url, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(6000)
       });
@@ -540,7 +546,7 @@ async function searchHost(
         console.log(`[wavy] lossless ${hostOf(ep.base)} [${dialect}] search=${res.status}`);
         return null;
       }
-      const body: unknown = await res.json().catch(() => null);
+      const body: unknown = await readJsonCapped(res, REGISTRY_JSON_MAX_BYTES).catch(() => null);
       if (body === null) {
         // an HTML page instead of JSON: this host speaks the other dialect
         console.log(`[wavy] lossless ${hostOf(ep.base)} [${dialect}] not-json`);
@@ -710,13 +716,13 @@ async function jiosaavnResolve(track: {
   try {
     if (hostDown('https://www.jiosaavn.com')) return null;
     const query = searchQuery(track);
-    const res = await fetch(
+    const res = await fetchChecked(
       `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=8`,
       { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10000) }
     );
     noteHostResult('https://www.jiosaavn.com', res.status);
     if (!res.ok) return null;
-    const j = (await res.json()) as { results?: SaavnHit[] };
+    const j = await readJsonCapped<{ results?: SaavnHit[] }>(res, REGISTRY_JSON_MAX_BYTES);
     const scored = (j.results ?? [])
       .map((hit) => {
         const match = scoreCandidate(
@@ -737,7 +743,9 @@ async function jiosaavnResolve(track: {
       const enc = hit.more_info?.encrypted_media_url;
       if (!enc) continue;
       const url = decryptSaavnUrl(enc);
-      if (!url) continue;
+      // Third-party reply: hold it to the same egress policy as every other
+      // remote-supplied stream URL.
+      if (!url || !isAllowedReplyUrl(url)) continue;
       return {
         url,
         confidence,
@@ -776,7 +784,7 @@ function addonRequestUrl(base: string, path: string, params: Record<string, stri
 
 async function addonJson(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchChecked(url, {
       headers: { Accept: 'application/json' },
       // add-on search usually answers in ~1s, but cold upstream lookups spike past 6s
       signal: AbortSignal.timeout(10000)
@@ -789,7 +797,7 @@ async function addonJson(url: string): Promise<Record<string, unknown> | null> {
       console.log(`[wavy] addon ${hostOf(url)} ${res.status}`);
       return null;
     }
-    const body: unknown = await res.json().catch(() => null);
+    const body: unknown = await readJsonCapped(res, ADDON_JSON_MAX_BYTES).catch(() => null);
     return body && typeof body === 'object' && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : null;
@@ -968,7 +976,7 @@ async function addonStreamProbe(
   measuredBitrateKbps?: number;
 }> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchChecked(url, {
       headers: { Range: 'bytes=0-2047', Accept: 'audio/*,*/*' },
       signal: AbortSignal.timeout(5000)
     });
@@ -982,7 +990,9 @@ async function addonStreamProbe(
       return { alive: false, container: null };
     }
     const type = (res.headers.get('content-type') ?? '').trim();
-    const magic = new Uint8Array(await res.arrayBuffer());
+    // Only the magic prefix matters — never buffer a whole file from a host
+    // that ignores the Range header.
+    const magic = await readPrefix(res, 4096);
     if (UNPLAYABLE_BODY.test(type)) return { alive: false, container: null };
     // A ranged answer's total size over the track's duration is the file's
     // true average bitrate — more honest than the add-on's label claim.

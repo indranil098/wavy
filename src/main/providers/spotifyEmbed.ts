@@ -1,4 +1,5 @@
 import { parseImportLink } from '../../shared/importLink';
+import { fetchChecked, readTextCapped } from '../http';
 
 /**
  * Reading a public Spotify playlist/album/track without Spotify credentials.
@@ -37,6 +38,8 @@ const UA =
 const FETCH_TIMEOUT_MS = 20_000;
 /** The embed entity stops at 100 tracks (verified against live playlists). */
 const EMBED_TRACK_CAP = 100;
+/** The embed page is ~90 KB; cap what a changed page can make main buffer. */
+const EMBED_MAX_BYTES = 2 * 1024 * 1024;
 
 type Raw = Record<string, unknown>;
 
@@ -130,7 +133,7 @@ export function parseSpotifyEmbed(html: string, kind: SpotifyCollection['kind'],
 }
 
 async function fetchEmbed(url: string): Promise<string> {
-  const res = await fetch(url, {
+  const res = await fetchChecked(url, {
     headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
   });
@@ -141,7 +144,7 @@ async function fetchEmbed(url: string): Promise<string> {
         : `Spotify answered HTTP ${res.status} for that link.`
     );
   }
-  return res.text();
+  return readTextCapped(res, EMBED_MAX_BYTES);
 }
 
 /**

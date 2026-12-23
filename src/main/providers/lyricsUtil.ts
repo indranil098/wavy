@@ -215,3 +215,46 @@ export function parseTtml(xml: string): LyricLine[] {
   }
   return lines;
 }
+
+export interface LyricCandidate {
+  id: string;
+  lines: LyricLine[] | null;
+}
+
+/** First candidate carrying real word-level timing, in the given order. */
+export function pickWordResult(
+  cands: LyricCandidate[]
+): { lines: LyricLine[]; from: string } | null {
+  for (const c of cands) {
+    if (c.lines?.some((l) => l.words?.length)) return { lines: c.lines, from: c.id };
+  }
+  return null;
+}
+
+/**
+ * Choose the Auto answer from one wave of results, preserving source order:
+ * word timing wins immediately; timed lines and untimed text are fallbacks,
+ * and a line-tier timed answer beats a fallback carried by a finer source.
+ */
+export function pickAutoLyrics(
+  finer: LyricCandidate[],
+  line: LyricCandidate[]
+): { lines: LyricLine[] | null; from: string } {
+  let lineFallback: { lines: LyricLine[]; from: string } | null = null;
+  let plainFallback: { lines: LyricLine[]; from: string } | null = null;
+  for (const c of finer) {
+    if (!c.lines?.length) continue;
+    if (c.lines.some((l) => l.words?.length)) return { lines: c.lines, from: c.id };
+    if (c.lines.some((l) => l.time >= 0)) lineFallback ??= { lines: c.lines, from: c.id };
+    else plainFallback ??= { lines: c.lines, from: c.id };
+  }
+  for (const c of line) {
+    if (!c.lines?.length) continue;
+    if (c.lines.some((l) => l.time < 0)) {
+      plainFallback ??= { lines: c.lines, from: c.id };
+      continue;
+    }
+    return { lines: c.lines, from: c.id };
+  }
+  return lineFallback ?? plainFallback ?? { lines: null, from: '' };
+}

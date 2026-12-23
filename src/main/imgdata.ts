@@ -7,8 +7,8 @@ import { isLocalOrPrivateHost } from './egress';
  * gets the same discipline as every other egress path — stricter, because
  * artwork hosts have no business on non-standard ports:
  *
- *  - http/https to a PUBLIC host only (never loopback/private/link-local,
- *    never embedded credentials, ports 80/443 only), re-checked on every
+ *  - https to a known artwork host only (never loopback/private/link-local,
+ *    never embedded credentials, standard port 443 only), re-checked on every
  *    redirect hop;
  *  - response capped (artwork is kilobytes; 8 MB is generous) and the
  *    bytes must sniff as a real image — the Content-Type header is ignored.
@@ -16,6 +16,22 @@ import { isLocalOrPrivateHost } from './egress';
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
+
+/** Artwork hosts the renderer may load (the app CSP's img-src plus Spotify art). */
+const ARTWORK_HOSTS = new Set([
+  'i.ytimg.com',
+  'i9.ytimg.com',
+  'yt3.googleusercontent.com',
+  'yt3.ggpht.com',
+  'lh3.googleusercontent.com',
+  'ytc.ggpht.com',
+  'www.gstatic.com',
+  'music.youtube.com',
+  'i.scdn.co',
+  'mosaic.scdn.co',
+  'image-cdn-ak.spotifycdn.com',
+  'image-cdn-fa.spotifycdn.com'
+]);
 
 export function allowedImageUrl(input: unknown): URL | null {
   if (typeof input !== 'string' || !input.trim()) return null;
@@ -25,11 +41,32 @@ export function allowedImageUrl(input: unknown): URL | null {
   } catch {
     return null;
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.protocol !== 'https:') return null;
   if (url.username || url.password) return null;
+  if (url.port && url.port !== '443') return null;
+  if (!ARTWORK_HOSTS.has(url.hostname.toLowerCase())) return null;
   if (isLocalOrPrivateHost(url.hostname)) return null;
-  if (url.port && url.port !== '80' && url.port !== '443') return null;
   return url;
+}
+
+/** Bounded cache for the data URLs `wavy:imgdata` hands to the renderer. */
+export const IMG_CACHE_MAX_ENTRIES = 200;
+export const IMG_CACHE_MAX_CHARS = 16 * 1024 * 1024;
+
+/** Insert into the image cache, evicting oldest entries to stay under both caps. */
+export function cacheImage(cache: Map<string, string>, url: string, value: string): void {
+  if (value.length > IMG_CACHE_MAX_CHARS) return; // never hold one oversized entry
+  if (cache.has(url)) cache.delete(url);
+  cache.set(url, value);
+  let total = 0;
+  for (const v of cache.values()) total += v.length;
+  while ((cache.size > IMG_CACHE_MAX_ENTRIES || total > IMG_CACHE_MAX_CHARS) && cache.size > 1) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    const removed = cache.get(oldest) ?? '';
+    cache.delete(oldest);
+    total -= removed.length;
+  }
 }
 
 /** Magic-byte sniff: the declared Content-Type of remote bytes means nothing. */

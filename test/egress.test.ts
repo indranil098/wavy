@@ -32,6 +32,26 @@ describe('isLocalOrPrivateHost', () => {
       expect(isLocalOrPrivateHost(h), h).toBe(false);
     }
   });
+
+  it('catches trailing-dot hostnames and IPv4-mapped IPv6 literals', () => {
+    for (const h of [
+      'localhost.',
+      'app.localhost.',
+      '127.0.0.1.',
+      '::ffff:7f00:1',
+      '::ffff:127.0.0.1',
+      '::ffff:a9fe:a9fe',
+      '::ffff:c0a8:10a',
+      '64:ff9b::7f00:1',
+      'fe80::1.',
+      'ff02::1'
+    ]) {
+      expect(isLocalOrPrivateHost(h), h).toBe(true);
+    }
+    // A mapped public address is still public, and a failed parse fails closed.
+    expect(isLocalOrPrivateHost('::ffff:808:808')).toBe(false);
+    expect(isLocalOrPrivateHost('not:an:ipv6:zz')).toBe(true);
+  });
 });
 
 describe('normaliseEgressBase', () => {
@@ -51,6 +71,16 @@ describe('normaliseEgressBase', () => {
     expect(normaliseEgressBase('not a url')).toBeNull();
     expect(normaliseEgressBase(undefined)).toBeNull();
     expect(normaliseEgressBase(42)).toBeNull();
+  });
+
+  it('refuses trailing-dot hosts and IPv4-mapped IPv6', () => {
+    expect(normaliseEgressBase('https://localhost./')).toBeNull();
+    expect(normaliseEgressBase('https://app.localhost./')).toBeNull();
+    expect(normaliseEgressBase('https://[::ffff:127.0.0.1]/')).toBeNull();
+    expect(normaliseEgressBase('https://[::ffff:a9fe:a9fe]/')).toBeNull();
+    expect(normaliseEgressBase('https://[::ffff:192.168.1.10]/')).toBeNull();
+    expect(isAllowedReplyUrl('https://[::ffff:127.0.0.1]/audio')).toBe(false);
+    expect(isAllowedReplyUrl('https://localhost./audio')).toBe(false);
   });
 
   it('allows http loopback only under the explicit dev opt-in', () => {

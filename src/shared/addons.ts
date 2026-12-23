@@ -155,7 +155,11 @@ export function defaultSettings(schema: AddonSetting[]): Record<string, string> 
   return values;
 }
 
-/** Plain http is only acceptable on the user's own network, never over the wire. */
+/**
+ * Plain http is normalised only for a local host. Callers still apply the main
+ * egress policy (src/main/egress.ts), which requires the explicit
+ * WAVY_ALLOW_LOCAL_SOURCES opt-in for a local source server.
+ */
 function isLocalHost(host: string): boolean {
   return (
     host === 'localhost' ||

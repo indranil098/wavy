@@ -5,6 +5,7 @@ dist/
 .DS_Store
 npm-debug.log*
 dev.log
+dev-live.log
 
 # internal agent tooling
 .agents/
@@ -17,3 +18,11 @@ terminal/bin/*
 !terminal/bin/.gitkeep
 terminal/.backup-*/
 release-dist/
+
+# local artifacts / internal tooling
+videos/
+web/.taste-skill/
+web/.wrangler/
+web/copy-draft.md
+c-drive-cleanup-report.html
+security-audit-2026-12-12.html

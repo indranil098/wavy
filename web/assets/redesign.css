@@ -1,0 +1,411 @@
+/* Wavy site redesign layer — floating transparent header + animated no-scroll menu panel,
+   split hero (solid block / image), clean full-bleed footer, dark theme.
+   Loaded last in <head> so these rules win over the kit sheets and the inline page block. */
+
+/* ------------------------------------------------------------------ dark theme
+   The grounds derive from --p-* (system.css), so remapping them flips the page. */
+html { color-scheme: light; }
+/* no visible scrollbar anywhere on the page — scrolling itself is untouched
+   (wheel, touch, keys, Lenis). Hiding it outright also removes the layout jump
+   when the menu opens lock scroll, since there is no thumb/ gutter to lose. */
+html { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --p-bg: #161910; --p-surface: #22271c; --p-ink: #e9e7db; --p-muted: #a9ae9d;
+  --p-accent: #e9e7db; --p-accent-ink: #161910; --p-action: #e9e7db; --p-action-ink: #161910;
+  --p-inv-bg: #ecebe7; --p-inv-surface: #e1dfd9; --p-inv-ink: #38450f; --p-inv-muted: #5b6647;
+  --p-inv-accent: #38450f; --p-inv-accent-ink: #ecebe7; --p-inv-action: #38450f; --p-inv-action-ink: #ecebe7;
+}
+
+/* ------------------------------------------------------------------ the floating header
+   No bar at all: fully transparent, only its floating elements exist — the bold wordmark
+   (the name alone, no mark) on the left, and on the right the monochrome theme button
+   (black on white / white on black) and the Menu pill. Clicks fall through everywhere else. */
+.nav {
+  background: transparent; border-bottom: 0;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  pointer-events: none;
+}
+.nav__bar { justify-content: space-between; pointer-events: none; }
+.nav .nav__logo, .nav .nav__actions { pointer-events: auto; }
+.nav .nav__logo {
+  font: 700 25px/1 var(--font-display); letter-spacing: -0.03em;
+  color: var(--ink); text-decoration: none;
+}
+.nav .nav__actions { gap: 10px; }
+/* the kit's phone sheet hides the actions (the bottom actionbar carries the CTA instead);
+   this header's cluster IS the navigation, at every width */
+@media (max-width: 1023px) {
+  .nav .nav__actions { display: flex !important; }
+  .nav .nav__actions > .nav-circle { display: grid !important; }
+  .nav .nav__actions > .nav-pill { display: inline-flex !important; }
+}
+/* the bottom download pill steps aside while the panel is open */
+body:has(> .menu-panel.is-open) .actionbar { opacity: 0; pointer-events: none; }
+
+.nav-circle {
+  width: 44px; height: 44px; flex: none; border-radius: 50%;
+  border: 1px solid var(--ink);
+  background: var(--ink); color: var(--bg);
+  display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 4px 16px rgba(18, 22, 8, .22);
+  transition: transform .18s var(--ease), background-color .18s var(--ease), color .18s var(--ease);
+}
+.nav-circle:hover { transform: scale(1.07); }
+.nav-circle:active, .nav-pill:active, .mp-close:active, .mp-theme:active, .mp-circle:active { transform: scale(.94); }
+.nav-circle svg { width: 19px; height: 19px; }
+.ic-sun { display: none; }
+html[data-theme="dark"] .ic-sun { display: block; }
+html[data-theme="dark"] .ic-moon { display: none; }
+
+.nav-pill {
+  display: inline-flex; align-items: center; gap: 10px; height: 44px;
+  padding: 0 6px 0 20px; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--bg);
+  font: 500 15px/1 var(--font-text); letter-spacing: -0.01em;
+  box-shadow: 0 4px 16px rgba(18, 22, 8, .22);
+  transition: transform .18s var(--ease), background-color .18s var(--ease), color .18s var(--ease);
+}
+.nav-pill:hover { transform: scale(1.04); }
+.nav-pill__icon {
+  width: 32px; height: 32px; flex: none; border-radius: 50%;
+  background: color-mix(in oklab, currentColor 16%, transparent);
+  display: grid; place-items: center;
+  transition: transform .34s cubic-bezier(.23, 1, .32, 1);
+}
+.nav-pill[aria-expanded="true"] .nav-pill__icon { transform: rotate(90deg); }
+.nav-pill__icon svg { width: 16px; height: 16px; }
+.nav-pill .ic-x { display: none; }
+.nav-pill[aria-expanded="true"] .ic-x { display: block; }
+.nav-pill[aria-expanded="true"] .ic-bars { display: none; }
+.nav-pill__lbl--close { display: none; }
+.nav-pill[aria-expanded="true"] .nav-pill__lbl--close { display: inline; }
+.nav-pill[aria-expanded="true"] .nav-pill__lbl--menu { display: none; }
+.nav-pill:focus-visible, .nav-circle:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* ------------------------------------------------------------------ the panel
+   A floating card under the buttons. It NEVER scrolls: the content is set compact enough
+   to fit the viewport (and shrinks further on short screens), overflow hidden always.
+   Entrance/exit are interruptible transitions (not keyframes): the card scales up from
+   the Menu button's side while the links rise in with a stagger; closing retraces it. */
+.menu-panel {
+  --mp-bg: #e7e7e1; --mp-ink: #22251b; --mp-muted: #75796b; --mp-line: rgba(34, 37, 27, .14);
+  --mp-bar: #14170d; --mp-bar-ink: #ecebe7;
+  --mp-ease: cubic-bezier(.23, 1, .32, 1);
+  position: fixed; z-index: 60;
+  top: calc(var(--nav, 72px) + 6px); left: 50%;
+  width: min(540px, calc(100vw - 20px));
+  max-height: calc(100svh - var(--nav, 72px) - 18px);
+  overflow: hidden;
+  padding: 12px 12px 16px;
+  background: var(--mp-bg); color: var(--mp-ink);
+  border: 1px solid var(--mp-line); border-radius: 28px;
+  box-shadow: 0 32px 80px -16px rgba(18, 22, 8, .38), 0 4px 14px rgba(18, 22, 8, .14);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translate(-50%, -18px) scale(.95);
+  transform-origin: 86% 0;
+  transition:
+    opacity .22s var(--ease),
+    transform .3s var(--mp-ease),
+    visibility 0s linear .3s;
+}
+html[data-theme="dark"] .menu-panel {
+  --mp-bg: #262b1f; --mp-ink: #e9e7db; --mp-muted: #9aa08f; --mp-line: rgba(233, 231, 219, .16);
+}
+.menu-panel.is-open {
+  opacity: 1; visibility: visible; pointer-events: auto;
+  transform: translate(-50%, 0) scale(1);
+  transition:
+    opacity .26s var(--ease),
+    transform .38s var(--mp-ease);
+}
+.mp-bar {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--mp-bar); color: var(--mp-bar-ink);
+  border-radius: 999px; padding: 6px;
+}
+.mp-close {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 42px;
+  background: none; border: 0; color: inherit; cursor: pointer;
+  font: 500 15px/1 var(--font-text); padding: 8px 14px; border-radius: 999px;
+  transition: background-color .18s var(--ease), transform .18s var(--ease);
+}
+.mp-close:hover { background: rgba(236, 235, 231, .1); }
+.mp-close svg { width: 16px; height: 16px; }
+.mp-theme {
+  margin-left: auto; width: 42px; height: 42px; flex: none; border-radius: 50%;
+  border: 0; background: var(--mp-bar-ink); color: var(--mp-bar);
+  display: grid; place-items: center; cursor: pointer;
+  transition: transform .18s var(--ease), opacity .18s var(--ease);
+}
+.mp-theme:hover { transform: scale(1.08); }
+.mp-theme svg { width: 18px; height: 18px; }
+.mp-progress {
+  min-width: 58px; text-align: center; padding: 10px 14px; border-radius: 999px;
+  background: rgba(236, 235, 231, .14); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.menu-panel :focus-visible { outline: 2px solid var(--mp-ink); outline-offset: 2px; }
+.mp-label { font-size: 12.5px; color: var(--mp-muted); margin: 20px 12px 6px; }
+.mp-links { display: grid; }
+.mp-links a {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
+  font-size: clamp(24px, 3.4vw, 29px); font-weight: 500; letter-spacing: -0.022em; line-height: 1.15;
+  padding: 7px 12px; border-radius: 14px; color: var(--mp-ink); text-decoration: none;
+  transition: transform .18s var(--ease), background-color .18s var(--ease);
+}
+@keyframes mp-rise { from { opacity: 0; transform: translateY(14px); } }
+.menu-panel.is-open .mp-links a { animation: mp-rise .45s var(--mp-ease) backwards; }
+.menu-panel.is-open .mp-links a:nth-child(1) { animation-delay: .06s; }
+.menu-panel.is-open .mp-links a:nth-child(2) { animation-delay: .1s; }
+.menu-panel.is-open .mp-links a:nth-child(3) { animation-delay: .14s; }
+.menu-panel.is-open .mp-links a:nth-child(4) { animation-delay: .18s; }
+.menu-panel.is-open .mp-links a:nth-child(5) { animation-delay: .22s; }
+.menu-panel.is-open .mp-links a:nth-child(6) { animation-delay: .26s; }
+.mp-links a svg { width: 17px; height: 17px; flex: none; opacity: 0; transition: opacity .18s var(--ease); }
+.mp-links a:hover { background: color-mix(in oklab, var(--mp-ink) 7%, transparent); transform: translateX(4px); }
+.mp-links a:hover svg { opacity: .55; }
+.mp-rule { border: 0; border-top: 1px solid var(--mp-line); margin: 16px 12px 0; }
+.mp-other {
+  display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 0 4px; list-style: none;
+}
+.mp-other a {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: 8px 10px; border-radius: 12px; min-height: 40px;
+  font-size: 15px; font-weight: 500; color: var(--mp-ink); text-decoration: none;
+  transition: transform .18s var(--ease), background-color .18s var(--ease);
+}
+.menu-panel.is-open .mp-other a { animation: mp-rise .45s var(--mp-ease) backwards; }
+.menu-panel.is-open .mp-other li:nth-child(1) a { animation-delay: .26s; }
+.menu-panel.is-open .mp-other li:nth-child(2) a { animation-delay: .3s; }
+.menu-panel.is-open .mp-other li:nth-child(3) a { animation-delay: .34s; }
+.menu-panel.is-open .mp-other li:nth-child(4) a { animation-delay: .38s; }
+.menu-panel.is-open .mp-other li:nth-child(5) a { animation-delay: .42s; }
+.mp-other a svg { width: 14px; height: 14px; opacity: .45; flex: none; }
+.mp-other a:hover { background: color-mix(in oklab, var(--mp-ink) 7%, transparent); transform: translateX(4px); }
+.mp-foot { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding: 0 2px; }
+.menu-panel.is-open .mp-foot { animation: mp-rise .45s var(--mp-ease) .32s backwards; }
+.mp-foot .mp-cta { flex: 1; justify-content: center; }
+.mp-circle {
+  width: 50px; height: 50px; flex: none; border-radius: 50%;
+  border: 1px solid var(--mp-line); color: var(--mp-ink);
+  display: grid; place-items: center; text-decoration: none;
+  transition: background-color .18s var(--ease), transform .18s var(--ease);
+}
+.mp-circle:hover { background: color-mix(in oklab, var(--mp-ink) 8%, transparent); }
+.mp-circle svg { width: 18px; height: 18px; }
+/* short screens: the panel shrinks its type and spacing — it still never scrolls;
+   on very short viewports the quiet "Other" group gives way and the essentials remain */
+@media (max-height: 760px) {
+  .mp-links a { font-size: 23px; padding: 5px 12px; }
+  .mp-label { margin-top: 14px; }
+  .mp-rule { margin-top: 12px; }
+  .mp-foot { margin-top: 14px; }
+  .mp-other a { min-height: 36px; padding-block: 6px; }
+}
+@media (max-height: 580px) {
+  .mp-other, .mp-rule, .mp-links + .mp-label { display: none; }
+  .mp-links a { font-size: 21px; }
+}
+@media (max-width: 639px) {
+  .menu-panel { border-radius: 24px; }
+  .mp-links a { font-size: 25px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-panel { transform: translate(-50%, 0); transition: opacity .18s var(--ease), visibility 0s linear .18s; }
+  .menu-panel.is-open { transform: translate(-50%, 0); transition: opacity .18s var(--ease); }
+  .menu-panel.is-open :is(.mp-links a, .mp-other a, .mp-foot) { animation: none; }
+  .nav-pill__icon { transition: none; }
+}
+
+/* ------------------------------------------------------------------ the hero: centred, contained
+   The previous centred composition restored — words centred over the full app window
+   in its crisp frame — but the hero now ends where the image ends (height auto, normal
+   flow), so nothing spills into, or is overwritten by, the next section. The image is
+   static-sized (never a scroll-scrubbed, cover-cropped layer), which also keeps
+   scrolling away from the hero free of repaint glitches. */
+main > .hero--centred {
+  height: auto; min-height: 100svh;
+  padding: calc(var(--nav, 72px) + 56px) 0 var(--s-8);
+  background:
+    radial-gradient(55% 42% at 50% 82%, color-mix(in oklab, var(--p-accent) 17%, transparent), transparent 72%),
+    radial-gradient(28% 24% at 84% 60%, rgba(216, 164, 65, .16), transparent 70%),
+    radial-gradient(24% 20% at 14% 64%, color-mix(in oklab, var(--p-accent) 10%, transparent), transparent 70%);
+}
+.hero--centred > .wrap { display: block; height: auto; }
+.hero--centred > .wrap > .hero-text {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  height: auto; min-height: 0;
+}
+.hero--centred .hero__c {
+  display: grid; justify-items: center; text-align: center; gap: var(--s-4);
+  max-width: 880px; margin-inline: auto; background: transparent; padding: 0;
+}
+.hero--centred h1 { max-width: 16ch; }
+.hero--centred .hero__lead { max-width: 52ch; }
+.hero--centred .btn-row { justify-content: center; }
+.hero--centred .hero__window {
+  flex: none; min-height: 0; margin-top: var(--s-7); overflow: visible; background: none; border-radius: 0;
+  -webkit-mask-image: none; mask-image: none;
+}
+.hero--centred .hero__window > img.ly-piece {
+  position: relative; left: auto; top: auto; transform: none;
+  width: min(1040px, 100%); height: auto; max-width: none; margin-inline: auto; display: block;
+  object-fit: initial;
+  border-radius: 20px;
+  border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
+  contain: paint;
+  box-shadow:
+    0 1px 2px rgba(24, 28, 10, .08),
+    0 16px 40px -12px rgba(24, 28, 10, .22),
+    0 48px 110px -28px rgba(24, 28, 10, .38);
+}
+html[data-theme="dark"] .hero--centred .hero__window > img.ly-piece {
+  border-color: rgba(236, 235, 231, .18);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, .4),
+    0 24px 60px -16px rgba(0, 0, 0, .6);
+}
+@media (max-width: 639px) {
+  main > .hero--centred { padding-top: calc(var(--nav, 56px) + 40px); }
+  .hero--centred .hero__window > img.ly-piece { border-radius: 16px; }
+}
+
+/* ------------------------------------------------------------------ the window section (#app)
+   The two screenshots keep their natural aspect ratios as separate framed shots —
+   never cover-cropped into mismatched panes (which collapsed the queue pane to 0px
+   tall on tablet widths and sliced the player shot). The section grows with its
+   content, like #algorithms, so nothing can spill over the next section. */
+main > #app { height: auto; min-height: 100svh; }
+#app .app.ui {
+  display: grid; grid-template-columns: 5fr 7fr; grid-template-rows: none;
+  gap: var(--s-5); align-items: start; margin-top: var(--s-7);
+  background: transparent; border: 0; box-shadow: none;
+}
+#app .app__pane { position: relative; overflow: visible; min-height: 0; }
+#app .app__pane + .app__pane { border: 0; }
+#app .app__pane img {
+  position: static; width: 100%; height: auto; max-width: none; margin: 0; display: block;
+  border-radius: 18px;
+  border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
+  box-shadow:
+    0 16px 40px -12px rgba(24, 28, 10, .22),
+    0 48px 110px -28px rgba(24, 28, 10, .38);
+}
+html[data-theme="dark"] #app .app__pane img {
+  border-color: rgba(236, 235, 231, .18);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .6);
+}
+#app .app__pane--list { margin-top: clamp(16px, 3vw, 44px); }
+@media (max-width: 1023px) {
+  #app .app.ui { grid-template-columns: 1fr; }
+  #app .app__pane--list { margin-top: 0; max-height: none; }
+}
+@media (max-width: 639px) {
+  #app .app__pane--list { display: block; }
+  #app .app__pane img { border-radius: 14px; }
+}
+
+/* ------------------------------------------------------------------ algorithms section
+   The precise workings, drawn as diagrams with the real constants.
+   The kit fixes every desktop section at exactly one screen tall (100svh) on the
+   assumption its content fits; this section holds four diagrams and cannot, so it
+   grows with its content like the kit's own tablet/phone rules — otherwise the
+   overflow spills over the next section's heading. */
+main > #algorithms { height: auto; min-height: 100svh; }
+main > #algorithms > .wrap { height: auto; display: block; }
+.algo-card { display: flex; flex-direction: column; }
+.algo-card .algo-steps { margin: var(--s-5) 0 0; padding: 0; list-style: none; counter-reset: algo; display: grid; gap: var(--s-3); }
+.algo-card .algo-steps li {
+  counter-increment: algo; position: relative; padding-left: 44px;
+  font-size: 15px; line-height: 1.55; color: var(--muted);
+}
+.algo-card .algo-steps li::before {
+  content: counter(algo, decimal-leading-zero);
+  position: absolute; left: 0; top: 1px;
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink);
+}
+.algo-card .algo-steps strong { color: var(--ink); font-weight: 500; }
+.algo-card .algo-steps code { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); }
+.algo-const {
+  margin-top: auto; padding-top: var(--s-4);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; color: var(--muted);
+}
+.algo-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-5); font-size: 14px; font-weight: 500; }
+.algo-flow .arr { color: var(--muted); font-weight: 400; }
+/* diagram-led layout: each panel is a drawing first, a caption second */
+.algo-diagram {
+  margin-top: var(--s-5); border: 1px solid var(--line); border-radius: 18px;
+  background: var(--surface); padding: clamp(18px, 3vw, 30px);
+}
+.algo-svg { width: 100%; height: auto; display: block; }
+.algo-svg text { font-family: var(--font-mono); font-size: 13px; fill: var(--muted); }
+.algo-svg .t-ink { fill: var(--ink); }
+.algo-svg .t-accent { fill: var(--accent); }
+.algo-svg .lane { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.algo-svg .tick { stroke: var(--line-strong); stroke-width: 2; }
+.algo-svg .grid-line { stroke: var(--line); stroke-width: 1; }
+.algo-svg .accent-line { stroke: var(--accent); stroke-width: 2; }
+.algo-svg .dash { stroke-dasharray: 5 4; }
+.algo-svg .zone { fill: color-mix(in oklab, var(--accent) 14%, transparent); }
+.algo-svg .zone-soft { fill: color-mix(in oklab, var(--accent) 8%, transparent); }
+.algo-chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-top: var(--s-5); }
+.algo-node {
+  flex: 1 1 118px; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: var(--bg); padding: 12px 14px;
+}
+.algo-node .n-idx { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.algo-node .n-name { display: block; font-weight: 500; font-size: 15px; line-height: 1.25; }
+.algo-node .n-sub { display: block; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.algo-chain .arr { align-self: center; color: var(--muted); flex: none; }
+
+/* ------------------------------------------------------------------ footer
+   Full-bleed, edge to edge: a CTA row (words left, one solid button right), a hairline,
+   then the wordmark with its three link columns on one line, and the legal row. */
+footer.closing {
+  --bg: var(--p-inv-bg); --surface: var(--p-inv-surface); --ink: var(--p-inv-ink); --muted: var(--p-inv-muted);
+  --accent: var(--p-inv-accent); --accent-ink: var(--p-inv-accent-ink);
+  --action: var(--p-inv-action); --action-ink: var(--p-inv-action-ink);
+  --line: color-mix(in oklab, var(--p-inv-ink) 16%, transparent);
+  --line-strong: color-mix(in oklab, var(--p-inv-ink) 30%, transparent);
+  background: var(--p-inv-bg); color: var(--p-inv-ink);
+  margin: 0; border-radius: 0;
+  padding: clamp(52px, 7vw, 88px) 0 var(--s-6);
+  /* the kit stretches the close to a full screen; here the footer is its natural
+     height — no empty middle between the heading and the button */
+  min-height: 0;
+}
+footer.closing > .wrap { display: block; }
+footer.closing .closing__cta {
+  flex-direction: row; align-items: flex-end; justify-content: space-between;
+  flex-wrap: wrap; gap: var(--s-5);
+  padding-bottom: var(--s-7); border-bottom: 1px solid var(--line);
+}
+footer.closing .closing__cta.close--type > .btn--xl { align-self: auto; flex: none; width: auto; }
+/* system.css re-points --action on .footer--statement to the page action colour, which is
+   this band's own ground — give the CTA its bone fill explicitly */
+footer.closing .btn--primary { background: var(--p-inv-ink); color: var(--p-inv-bg); border-color: transparent; }
+footer.closing .closing__links { padding-top: var(--s-7); gap: var(--s-7); }
+footer.closing .foot-word {
+  font: 700 26px/1 var(--font-display); letter-spacing: -0.03em;
+  color: inherit; text-decoration: none;
+}
+footer.closing .footer__legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+footer.closing .footer__legal a:hover { color: var(--p-inv-ink); opacity: .75; }
+@media (min-width: 640px) {
+  /* the link columns sit on one line from tablet up (the kit grid stacks them below 1024px) */
+  footer.closing .closing__links .grid {
+    display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; column-gap: var(--s-6); row-gap: var(--s-6);
+  }
+  footer.closing .closing__links .grid > * { grid-column: auto; }
+  footer.closing .footer__legal {
+    border-top: 1px solid var(--line); padding-top: var(--s-5);
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap;
+    font-size: 13.5px;
+  }
+}
+@media (max-width: 639px) {
+  footer.closing { padding-top: 40px; }
+  footer.closing .closing__cta { padding-bottom: var(--s-6); }
+  footer.closing .closing__links { padding-top: var(--s-6); }
+}

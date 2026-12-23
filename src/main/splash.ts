@@ -12,6 +12,7 @@
 import { BrowserWindow, screen } from 'electron';
 import logo from '../../resources/logo-mark.png?inline';
 import haldenFont from '../../resources/halden.woff2?inline';
+import { guardAppWindow } from './windowGuards';
 
 export type SplashState = 'checking' | 'downloading' | 'installing' | 'error' | 'done';
 
@@ -144,6 +145,9 @@ export function createSplash(version: string): Splash {
     }
   });
   win.setMenuBarVisibility(false);
+  // The splash is a data-URL page with no preload; like the other app
+  // windows it must never navigate or open windows.
+  guardAppWindow(win);
   win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html(version)));
   win.once('ready-to-show', () => win.showInactive());
 

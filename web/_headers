@@ -1,0 +1,10 @@
+# Security headers for every response (Cloudflare Workers static assets).
+# The CSP here carries only the directives a <meta> tag cannot express, plus
+# defaults for the non-HTML asset pages; each page keeps its own script/style
+# hash policy in its <meta> CSP (web/index.html, web/credits.html).
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=()
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'

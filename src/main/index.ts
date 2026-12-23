@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, protocol, net, type BrowserWindow as ElectronBrowserWindow } from 'electron';
+import { app, BrowserWindow, Menu, protocol, type BrowserWindow as ElectronBrowserWindow } from 'electron';
 type BrowserWindowType = ElectronBrowserWindow;
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, statSync, createReadStream } from 'node:fs';
@@ -22,6 +22,8 @@ import { getMime, setMime, invalidateMime } from './mimeCache';
 import { installFetchLimits } from './net';
 import { markTrustedSender, withTrustedSenderGuard } from './trustedSender';
 import { guardAppWindow } from './windowGuards';
+import { installPermissionPolicy } from './permissions';
+import { safeNetFetch } from './safeNet';
 import type { QualityInfo } from '../shared/types';
 
 // Before anything reaches YouTube: Node's fetch caps response headers at
@@ -59,9 +61,10 @@ process.on('unhandledRejection', (reason) => {
   console.error('[wavy] unhandled rejection:', reason);
 });
 
-// Remote debugging in dev only — lets tooling drive/inspect the renderer.
-// Another installed build may already own 9222, so allow an override.
-if (process.env.NODE_ENV !== 'production') {
+// Remote debugging is a development aid only — never in a packaged build.
+// The gate is app.isPackaged (not NODE_ENV, which a packaged launch does not
+// set). Another dev session may already own 9222, so allow an override.
+if (!app.isPackaged && process.env.NODE_ENV !== 'production') {
   app.commandLine.appendSwitch(
     'remote-debugging-port',
     process.env.WAVY_REMOTE_DEBUG_PORT || '9222'
@@ -326,6 +329,7 @@ function mimeFromCodec(codec?: string | null): string | null {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  installPermissionPolicy();
   initAuth();
   registerIpc();
   registerPipIpc();
@@ -433,7 +437,7 @@ app.whenReady().then(() => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT);
       try {
-        const res = await net.fetch(url, { ...opts, signal: controller.signal });
+        const res = await safeNetFetch(url, { ...opts, signal: controller.signal });
         clearTimeout(timer);
         return res;
       } catch (err) {

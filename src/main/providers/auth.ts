@@ -167,12 +167,17 @@ export async function openAuthWindow(onDone: (ok: boolean) => void, probe: Probe
   // no single redirect event to hang this off). A bundle is only accepted
   // after youtube.com confirms it; otherwise the window stays open and the
   // next poll retries with the cookies YouTube has written by then.
+  // Each probe builds a fresh Innertube session; while cookies exist but the
+  // session is not accepted yet, probing every 1.5 s tick would hammer YouTube.
+  let lastProbeAt = 0;
   const poll = setInterval(async () => {
     if (!authWin || settled || checking) return;
     checking = true;
     try {
       const cookie = await captureCookies();
       if (!cookie) return;
+      if (Date.now() - lastProbeAt < 4000) return;
+      lastProbeAt = Date.now();
       const verdict = await probe(cookie).catch(() => 'unknown' as const);
       if (settled || !authWin) return;
       if (verdict === 'valid') {

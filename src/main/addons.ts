@@ -1,7 +1,10 @@
 import type { AddonProbe } from '../shared/addons';
 import { defaultSettings, normaliseAddonBase, sanitiseSettingsSchema } from '../shared/addons';
+import { normaliseEgressBase } from './egress';
+import { fetchChecked, readJsonCapped } from './http';
 
 const MANIFEST_TIMEOUT_MS = 6000;
+const MANIFEST_MAX_BYTES = 1024 * 1024;
 
 /**
  * Fetch and vet a manifest without installing it. Failing here with a sentence
@@ -9,12 +12,20 @@ const MANIFEST_TIMEOUT_MS = 6000;
  * miss, so every rejection names what was wrong with the address.
  */
 export async function probeAddon(address: string): Promise<AddonProbe> {
-  const base = normaliseAddonBase(address);
-  if (!base) return { ok: false, error: 'Use an https address. Plain http only works on your own network.' };
+  // The same egress policy that guards playback also guards the probe:
+  // public https only, unless the explicit local-sources dev opt-in is set.
+  const normalised = normaliseAddonBase(address);
+  const base = normalised ? normaliseEgressBase(normalised) : null;
+  if (!base) {
+    return {
+      ok: false,
+      error: 'Use a public https address. Local, private and plain-http hosts are not allowed.'
+    };
+  }
 
   let res: Response;
   try {
-    res = await fetch(`${base}/manifest.json`, {
+    res = await fetchChecked(`${base}/manifest.json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS)
     });
@@ -30,7 +41,7 @@ export async function probeAddon(address: string): Promise<AddonProbe> {
   }
   if (!res.ok) return { ok: false, error: `The add-on answered HTTP ${res.status}.` };
 
-  const body: unknown = await res.json().catch(() => null);
+  const body: unknown = await readJsonCapped(res, MANIFEST_MAX_BYTES).catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, error: 'That address did not return a manifest.' };
   }

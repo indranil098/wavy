@@ -1,5 +1,14 @@
 import type { LyricLine } from '../../shared/types';
-import { cleanTitle, ensureWordSpacing, matchKey, type LyricsQuery } from './lyricsUtil';
+import {
+  cleanTitle,
+  ensureWordSpacing,
+  matchKey,
+  pickAutoLyrics,
+  pickWordResult,
+  type LyricCandidate,
+  type LyricsQuery,
+  type LyricsSource
+} from './lyricsUtil';
 import { AUTO_ORDER, sourceById } from './lyricsSources';
 
 const TTL = 24 * 60 * 60 * 1000; // 1 day
@@ -8,10 +17,15 @@ const CAP = 300;
 
 const cache = new Map<string, { lines: LyricLine[] | null; ts: number }>();
 
-const cacheKey = (q: { videoId: string; title: string; author: string }, provider: string) =>
+const cacheKey = (
+  q: { videoId: string; title: string; author: string },
+  provider: string,
+  apiKey?: string
+) =>
   // `auto` matching depends on title/author/duration, not just the videoId —
-  // two uploads of the same song deserve separate answers
-  `${provider}:${q.videoId}:${matchKey(q.title)}|${q.author.toLowerCase()}`;
+  // two uploads of the same song deserve separate answers. A keyed request is
+  // cached separately so adding a key is not blocked by an older negative.
+  `${provider}:${q.videoId}:${matchKey(q.title)}|${q.author.toLowerCase()}${apiKey ? ':key' : ''}`;
 
 function cachePut(key: string, lines: LyricLine[] | null): void {
   cache.delete(key);
@@ -36,6 +50,30 @@ function cacheGet(key: string): LyricLine[] | null | undefined {
   return hit.lines;
 }
 
+/** A source that burns nearly its whole timeout is treated as stalled for a while. */
+const SLOW_SOURCE_MS = 3500;
+const SLOW_COOLDOWN_MS = 5 * 60 * 1000;
+const slowUntil = new Map<string, number>();
+
+/** Query one tier of sources concurrently; failures become null answers. */
+async function collectSources(sources: LyricsSource[], q: LyricsQuery): Promise<LyricCandidate[]> {
+  const now = Date.now();
+  return Promise.all(
+    sources.map(async (s) => {
+      if ((slowUntil.get(s.id) ?? 0) > now) return { id: s.id, lines: null };
+      const started = Date.now();
+      const lines = await s.fetch(q).catch(() => null);
+      // No answer after nearly the whole per-request budget means a stalled
+      // host — not "no lyrics": a fast 404 still answers quickly and stays in
+      // rotation.
+      if (!lines?.length && Date.now() - started >= SLOW_SOURCE_MS) {
+        slowUntil.set(s.id, Date.now() + SLOW_COOLDOWN_MS);
+      }
+      return { id: s.id, lines };
+    })
+  );
+}
+
 /**
  * Auto = hunt for the finest timing first:
  *   1. syllable/letter-timed sources (Binimum, LRC.red)
@@ -45,31 +83,25 @@ function cacheGet(key: string): LyricLine[] | null | undefined {
  * candidate — the chain keeps hunting for real word timing before using it.
  * Untimed text is only used when nothing carried a timestamp, so a plain shelf
  * answer never beats a later source that does have timing.
+ *
+ * Each tier is asked concurrently: a dead host used to cost its full timeout
+ * before the next source was even tried, which could consume the whole 12 s
+ * budget before YouTube Music / LRCLIB were reached. Selection keeps registry
+ * order, so the answer is the same as the sequential hunt.
  */
 async function autoFetch(q: LyricsQuery): Promise<{ lines: LyricLine[] | null; from: string }> {
-  let lineFallback: { lines: LyricLine[]; from: string } | null = null;
-  let plainFallback: { lines: LyricLine[]; from: string } | null = null;
+  const finer = await collectSources(
+    AUTO_ORDER.filter((s) => s.tier !== 'line'),
+    q
+  );
+  const word = pickWordResult(finer);
+  if (word) return word;
 
-  const finer = AUTO_ORDER.filter((s) => s.tier !== 'line');
-  for (const s of finer) {
-    const lines = await s.fetch(q).catch(() => null);
-    if (!lines?.length) continue;
-    if (lines.some((l) => l.words?.length)) return { lines, from: s.id };
-    if (lines.some((l) => l.time >= 0)) lineFallback ??= { lines, from: s.id };
-    else plainFallback ??= { lines, from: s.id };
-  }
-
-  for (const s of AUTO_ORDER.filter((x) => x.tier === 'line')) {
-    const lines = await s.fetch(q).catch(() => null);
-    if (!lines?.length) continue;
-    if (lines.some((l) => l.time < 0)) {
-      plainFallback ??= { lines, from: s.id };
-      continue;
-    }
-    return { lines, from: s.id };
-  }
-
-  return lineFallback ?? plainFallback ?? { lines: null, from: '' };
+  const line = await collectSources(
+    AUTO_ORDER.filter((x) => x.tier === 'line'),
+    q
+  );
+  return pickAutoLyrics(finer, line);
 }
 
 /**
@@ -115,7 +147,7 @@ async function resolveLyrics(
   provider = 'auto',
   apiKey?: string
 ): Promise<LyricLine[] | null> {
-  const key = cacheKey(input, provider);
+  const key = cacheKey(input, provider, apiKey);
   const cached = cacheGet(key);
   if (cached !== undefined) return cached;
 
@@ -135,14 +167,15 @@ async function resolveLyrics(
         return norm;
       }
       const best = lines?.length ? { lines: ensureWordSpacing(lines), from: s.id } : null;
-      for (const alt of AUTO_ORDER) {
-        if (alt.id === s.id) continue;
-        const altLines = await alt.fetch(q).catch(() => null);
-        if (altLines?.some((l) => l.words?.length)) {
-          const norm = ensureWordSpacing(altLines);
-          cachePut(key, norm);
-          return norm;
-        }
+      const alts = await collectSources(
+        AUTO_ORDER.filter((a) => a.id !== s.id),
+        q
+      );
+      const word = pickWordResult(alts);
+      if (word) {
+        const norm = ensureWordSpacing(word.lines);
+        cachePut(key, norm);
+        return norm;
       }
       if (best) {
         cachePut(key, best.lines);

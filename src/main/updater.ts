@@ -1,7 +1,9 @@
-import { app, BrowserWindow, net } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { createRequire } from 'node:module';
 import { appendFileSync, existsSync, mkdirSync, statSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { safeNetFetch } from './safeNet';
+import { readJsonCapped } from './http';
 
 /**
  * Auto-update over GitHub Releases.
@@ -125,7 +127,7 @@ function enrichRelease(version: string, fallbackNotes?: string): Promise<Release
       const timer = setTimeout(() => ctrl.abort(), 8000);
       let res: Response;
       try {
-        res = await net.fetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/v${encodeURIComponent(version)}`, {
+        res = await safeNetFetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/v${encodeURIComponent(version)}`, {
           signal: ctrl.signal,
           headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wavy' }
         });
@@ -136,12 +138,12 @@ function enrichRelease(version: string, fallbackNotes?: string): Promise<Release
         fileLog(`release fetch v${version}: HTTP ${res.status}`);
         return fallback;
       }
-      const data = (await res.json()) as {
+      const data = await readJsonCapped<{
         body?: string;
         html_url?: string;
         published_at?: string;
         assets?: Array<{ name: string; size: number; browser_download_url: string }>;
-      };
+      }>(res, 2 * 1024 * 1024);
       const assets = data.assets ?? [];
       const asset =
         assets.find((a) => a.name.toLowerCase().endsWith('.exe')) ?? assets[0];
